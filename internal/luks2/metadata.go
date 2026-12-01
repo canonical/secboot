@@ -85,6 +85,11 @@ var isBlockDevice = func(mode os.FileMode) bool {
 // On success, a callback is returned which should be called to release the lock. If it
 // doesn't acquire a lock before the supplied context is canceled or expires, the reason
 // is returned as an error.
+//
+// Warning: when path is a regular file, this function locks the inode of that file,
+// while some cryptsetup commands that work from the active name (eg: reencrypt) would see
+// it through its /dev/loopN mapping and lock /run/cryptsetup/L_<major>:<minor>. These are
+// different lock objects which do not provided mutually exclusive locking.
 func acquireSharedLock(ctx context.Context, path string) (release func(), err error) {
 	// Initially open the device or file for reading.
 	f, err := os.Open(path)
