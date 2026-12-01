@@ -535,7 +535,7 @@ func (s *readerSuite) TestContainerReaderReadKeyslotClosed(c *C) {
 func (s *readerSuite) TestContainerReaderReadKeyslotMultipleKeyslots(c *C) {
 	keyDataToken := luksview.KeyDataToken{
 		TokenBase: luksview.TokenBase{
-			TokenKeyslots: []int{0, 1},
+			TokenKeyslots: []int{9, 1},
 			TokenName:     "token-name-default",
 		},
 		Data: []byte("dummy keyslot metadata1"),
@@ -558,5 +558,5 @@ func (s *readerSuite) TestContainerReaderReadKeyslotMultipleKeyslots(c *C) {
 
 	var tmpl Keyslot
 	c.Assert(ks, Implements, &tmpl)
-	c.Check(ks.(Keyslot).PreferredKeyslotId(), Equals, internal_luks2.AnySlot)
+	c.Check(ks.(Keyslot).PreferredKeyslotId(), Equals, 9)
 }

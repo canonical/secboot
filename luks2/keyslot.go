@@ -48,10 +48,15 @@ func (i *keyslotImpl) Data() secboot.KeyDataReader {
 	return i.keyslotData
 }
 
-// PreferredKeyslotId returns the LUKS2 keyslot identifier if there is only one
-// or AnySlot otherwise.
+// PreferredKeyslotId returns the first LUKS2 keyslot identifier if
+// there is at least one, or AnySlot otherwise.
+//
+// This is compatible with on-going reencryption, where a single token
+// is assigned to 2 keyslots. In this case, cryptsetup will use the
+// returned keyslot id to unlock either the current volume key or the new volume key.
+// For the other volume key, -1 (any slot) will be used.
 func (i *keyslotImpl) PreferredKeyslotId() int {
-	if len(i.keyslotIds) == 1 {
+	if len(i.keyslotIds) >= 1 {
 		return i.keyslotIds[0]
 	} else {
 		return luks2.AnySlot
