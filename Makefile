@@ -19,8 +19,8 @@ build:
 GCFLAGS = -gcflags "-N -l"
 
 check-tpm2-simulator:
-	@echo "Checking installed snap: tpm2-simulator-chrisccoulson"
-	@snap list tpm2-simulator-chrisccoulson > /dev/null
+	@echo "Checking installed snap: tpm2-simulator"
+	@snap list tpm2-simulator > /dev/null
 
 check: check-tpm2-simulator
 	./run-tests --with-mssim
