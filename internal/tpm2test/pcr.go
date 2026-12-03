@@ -21,6 +21,7 @@ package tpm2test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 
 	"github.com/canonical/go-tpm2"
@@ -91,4 +92,88 @@ func NewResolvedPCRProfileFromCurrentValues(c *C, tpm *tpm2.TPMContext, alg tpm2
 		root.AddPCRValue(alg, pcr, values[alg][pcr])
 	}
 	return out
+}
+
+// NumPCRs is the number of PCRs in each PCR bank, as required by the TCG PC Client
+// Platform TPM Profile specification.
+const NumPCRs = 24
+
+// AllPCRs returns a new slice containing the indices of all [NumPCRs] PCRs, suitable for
+// use as the selection of a PCR bank.
+func AllPCRs() []int {
+	pcrs := make([]int, NumPCRs)
+	for i := range pcrs {
+		pcrs[i] = i
+	}
+	return pcrs
+}
+
+// AllocatePCRBanks configures the PCR allocation of the supplied TPM so that exactly the
+// specified banks are enabled with all [NumPCRs] PCRs selected, and every other bank is
+// disabled. The TPM must be a simulator, as this uses the platform hierarchy. The new
+// allocation only takes effect after the next TPM reset, which the caller is responsible
+// for.
+func AllocatePCRBanks(tpm *tpm2.TPMContext, banks ...tpm2.HashAlgorithmId) error {
+	current, err := tpm.GetCapabilityPCRs()
+	if err != nil {
+		return fmt.Errorf("cannot obtain current PCR allocation: %w", err)
+	}
+
+	pcrs := AllPCRs()
+
+	// This function relies on TPM2_PCR_Allocate which is normally only ever
+	// called by platform firmware to enable / disable banks of PCRs based on
+	// firmware configuration. It's not a command that TPM users generally ever
+	// call (unless you're a firmware engineer), and the behaviour of it is a
+	// little bit quirky.
+
+	// First of all, iterate over the returned PCR selections, making sure that the
+	// banks we want are enabled and that the banks we don't want are disabled.
+	for i, selection := range current {
+		enable := false
+		for _, bank := range banks {
+			if selection.Hash == bank {
+				enable = true // A bank we want to enable already appears in the TPML_PCR_SELECTION
+				break
+			}
+		}
+		if enable {
+			// Enable this bank by enabling the full PCR selection
+			current[i].Select = pcrs
+		} else {
+			// Disable this bank by clearing the PCR selection.
+			// Removing the entire TPMS_PCR_SELECTION doesn't seem to work properly,
+			// but clearing the selection does which is a little unexpected.
+			current[i].Select = nil
+		}
+	}
+
+	// It's possible that not all of the banks we want to enable were returned by the
+	// GetCapabilityPCRs() call. We might need to enable these PCR banks by appending
+	// extra TPMS_PCR_SELECTION structures.
+	for _, bank := range banks {
+		found := false
+		for _, selection := range current {
+			if selection.Hash == bank {
+				// We enabled this one earlier
+				found = true
+				break
+			}
+		}
+		if found {
+			continue
+		}
+		// We haven't enabled this bank yet, so append a new TPMS_PCR_SELECTION
+		// for it.
+		current = append(current, tpm2.PCRSelection{Hash: bank, Select: pcrs})
+	}
+
+	success, _, _, _, err := tpm.PCRAllocate(tpm.PlatformHandleContext(), current, nil)
+	if err != nil {
+		return fmt.Errorf("cannot allocate PCR banks: %w", err)
+	}
+	if !success {
+		return errors.New("cannot allocate PCR banks for an unknown reason")
+	}
+	return nil
 }

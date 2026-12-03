@@ -591,8 +591,8 @@ MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE9pYAXaeeWBHZZ9TCRXNHClxi6NBB
 
 func (s *policySuite) testBlockPCRProtectionPolicies(c *C, n []int) {
 	pcrs := tpm2.PCRSelectionList{
-		{Hash: tpm2.HashAlgorithmSHA256, Select: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}},
-		{Hash: tpm2.HashAlgorithmSHA1, Select: []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}}}
+		{Hash: tpm2.HashAlgorithmSHA256, Select: tpm2test.AllPCRs()},
+		{Hash: tpm2.HashAlgorithmSHA1, Select: tpm2test.AllPCRs()}}
 	_, pcrValues, err := s.TPM().PCRRead(pcrs)
 	c.Assert(err, IsNil)
 
