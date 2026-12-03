@@ -473,6 +473,11 @@ func openAndCheckTPM2Device(env internal_efi.HostEnvironment, flags checkTPM2Dev
 // selected by build constraints, so that all architectures' checks are compiled and
 // testable everywhere.
 
+// errTPMDiscretenessUnknown is returned from isTPMDiscrete if the platform
+// doesn't provide enough information to determine whether the TPM is a
+// discrete device.
+var errTPMDiscretenessUnknown = errors.New("cannot determine whether the TPM is discrete")
+
 // isTPMDiscrete determines whether the default TPM is discrete.
 func isTPMDiscrete(env internal_efi.HostEnvironment) (bool, error) {
 	switch runtimeGOARCH {

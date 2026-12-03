@@ -1180,13 +1180,13 @@ func (s *tpmAmd64Suite) TestIsTPMDiscreteIntelNo(c *C) {
 	c.Check(discrete, testutil.IsFalse)
 }
 
-func (s *tpmAmd64Suite) TestIsTPMDiscreteIntelNoTPM2(c *C) {
+func (s *tpmAmd64Suite) TestIsTPMDiscreteIntelUnknown(c *C) {
 	env := efitest.NewMockHostEnvironmentWithOpts(
 		efitest.WithAMD64Environment("GenuineIntel", 0x6, nil, 1, map[uint32]uint64{0x13a: (0 << 1)}),
 	)
 	_, err := IsTPMDiscrete(env)
-	c.Check(err, ErrorMatches, `cannot check TPM discreteness using Intel BootGuard status: no TPM2 device is available`)
-	c.Check(errors.Is(err, ErrNoTPM2Device), testutil.IsTrue)
+	c.Check(err, ErrorMatches, `cannot check TPM discreteness using Intel BootGuard status: cannot determine whether the TPM is discrete`)
+	c.Check(errors.Is(err, ErrTPMDiscretenessUnknown), testutil.IsTrue)
 }
 
 func (s *tpmAmd64Suite) TestIsTPMDiscreteAMD(c *C) {
