@@ -227,6 +227,9 @@ func (s *tcglogSuite) TestCheckFirmwareLogAndChoosePCRBankSHA384(c *C) {
 	})
 }
 
+// TestCheckFirmwareLogAndChoosePCRBankSHA512 is skipped with the TPM simulator, because SHA-512
+// is currently not enabled by default in tpm2-simulator. It is the only test that selects the
+// first entry of supportedAlgs, so it should run on a TPM that supports SHA-512.
 func (s *tcglogSuite) TestCheckFirmwareLogAndChoosePCRBankSHA512(c *C) {
 	s.RequireAlgorithm(c, tpm2.AlgorithmSHA512)
 	s.testCheckFirmwareLogAndChoosePCRBank(c, &testCheckFirmwareLogAndChoosePCRBankParams{
