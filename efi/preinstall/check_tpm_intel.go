@@ -36,8 +36,17 @@ func isTPMDiscreteFromIntelBootGuard(env internal_efi.HostEnvironmentAMD64) (boo
 	}
 
 	switch status.tpmStatus() {
-	case bootGuardTPMStatusNone, bootGuardTPMStatus12:
-		// System has no TPM or unsupported TPM 1.2 device
+	case bootGuardTPMStatusNone:
+		// The TPM type field is only populated by the BootGuard startup ACM,
+		// and only if BootGuard is configured to use the TPM. On systems where
+		// BootGuard is not provisioned the ACM doesn't run and this field is
+		// zero, and on systems with a verified-boot-only profile it can be zero
+		// too. By the time we get here, a working TPM2 device has already been
+		// opened and checked, so a zero value here can't mean that there is no
+		// TPM - it only means that we can't determine whether it is discrete.
+		return false, errTPMDiscretenessUnknown
+	case bootGuardTPMStatus12:
+		// System has an unsupported TPM 1.2 device
 		return false, ErrNoTPM2Device
 	case bootGuardTPMStatus2:
 		// System has a discrete TPM 2.0 device

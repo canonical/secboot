@@ -104,6 +104,7 @@ var (
 	IsPPIActionAvailable                                  = isPPIActionAvailable
 	IsTPMDiscrete                                         = isTPMDiscrete
 	IsTPMDiscreteFromIntelBootGuard                       = isTPMDiscreteFromIntelBootGuard
+	ErrTPMDiscretenessUnknown                             = errTPMDiscretenessUnknown
 	JoinErrors                                            = joinErrors
 	MatchLaunchToLoadOption                               = matchLaunchToLoadOption
 	NewX509CertificateID                                  = newX509CertificateID
