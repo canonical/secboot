@@ -1403,6 +1403,7 @@ type testFwMeasureImageLoadData struct {
 	image              *mockImage
 	expectedEvents     []*mockPcrBranchEvent
 	verificationDigest tpm2.Digest
+	log                *tcglog.Log
 }
 
 func (s *fwLoadHandlerSuite) testMeasureImageLoad(c *C, data *testFwMeasureImageLoadData) {
@@ -1421,7 +1422,7 @@ func (s *fwLoadHandlerSuite) testMeasureImageLoad(c *C, data *testFwMeasureImage
 
 	s.mockImageLoadHandlerMap[data.image] = newMockLoadHandler()
 
-	handler := NewFwLoadHandler(nil)
+	handler := NewFwLoadHandler(data.log)
 	childHandler, err := handler.MeasureImageLoad(ctx, data.image.newPeImageHandle())
 	c.Check(err, IsNil)
 	c.Check(childHandler, Equals, s.mockImageLoadHandlerMap[data.image])
@@ -1545,5 +1546,118 @@ func (s *fwLoadHandlerSuite) TestMeasureImageStartSecureBootPolicyProfileUserMod
 			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: Dbx, varData: vars[Dbx].Payload},
 			{pcr: 7, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")}, // EV_SEPARATOR
 		},
+	})
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartBootManagerCodeProfilePreOSBootOptionLaunch(c *C) {
+	// Verify that the replay of the pre-OS events stops before the launch of the boot option image
+	// on firmware that loads it before the transition to OS-present. The launch and the rest of
+	// the transition are measured by MeasureImageLoad.
+	vars := makeMockVars(c, withMsSecureBootConfig())
+	s.testMeasureImageStart(c, &testFwMeasureImageStartData{
+		vars: vars,
+		logOptions: &efitest.LogOptions{
+			Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256, tpm2.HashAlgorithmSHA1},
+			PreOSBootOptionLaunch: true,
+		},
+		alg:  tpm2.HashAlgorithmSHA256,
+		pcrs: MakePcrFlags(internal_efi.BootManagerCodePCR),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 4, eventType: mockPcrBranchResetEvent},
+		},
+	})
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartSecureBootPolicyProfilePreOSBootOptionLaunch(c *C) {
+	// Verify that the verification of the boot option image on firmware that loads it before
+	// the transition to OS-present isn't copied from the log. It is predicted by MeasureImageLoad.
+	vars := makeMockVars(c, withMsSecureBootConfig())
+	fc := s.testMeasureImageStart(c, &testFwMeasureImageStartData{
+		vars: vars,
+		logOptions: &efitest.LogOptions{
+			Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256, tpm2.HashAlgorithmSHA1},
+			PreOSBootOptionLaunch: true,
+		},
+		alg:  tpm2.HashAlgorithmSHA256,
+		pcrs: MakePcrFlags(internal_efi.SecureBootPolicyPCR),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 7, eventType: mockPcrBranchResetEvent},
+			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: efi.VariableDescriptor{Name: "SecureBoot", GUID: efi.GlobalVariable}, varData: []byte{0x01}},
+			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: PK, varData: vars[PK].Payload},
+			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: KEK, varData: vars[KEK].Payload},
+			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: Db, varData: vars[Db].Payload},
+			{pcr: 7, eventType: mockPcrBranchMeasureVariableEvent, varName: Dbx, varData: vars[Dbx].Payload},
+			{pcr: 7, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")}, // EV_SEPARATOR
+		},
+	})
+	c.Check(fc.HasVerificationEvent(testutil.DecodeHexString(c, "4d4a8e2c74133bbdc01a16eaf2dbb5d575afeb36f5d8dfcf609ae043909e2ee9")), testutil.IsFalse)
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageLoadBootManagerCodeProfilePreOSBootOptionLaunch(c *C) {
+	// Verify that both launches of the boot option image on firmware that loads it before
+	// the transition to OS-present are predicted from the supplied image rather than copied
+	// from the log (which contains a different shim digest), with the rest of the transition
+	// to OS-present replayed in between.
+	s.testMeasureImageLoad(c, &testFwMeasureImageLoadData{
+		alg:   tpm2.HashAlgorithmSHA256,
+		pcrs:  MakePcrFlags(internal_efi.BootManagerCodePCR),
+		image: newMockImage().appendSignatures(efitest.ReadWinCertificateAuthenticodeDetached(c, shimUbuntuSig4)),
+		log: efitest.NewLog(c, &efitest.LogOptions{
+			Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256, tpm2.HashAlgorithmSHA1},
+			PreOSBootOptionLaunch: true,
+		}),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "3d6772b4f84ed47595d72a2c4c5ffd15f5bb72c7507fe26f2aaee2c69d5633ba")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")}, // EV_SEPARATOR
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+		},
+	})
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageLoadBootManagerCodeProfilePreOSBootOptionLaunchWithAbsolute(c *C) {
+	// Verify that an OS-present launch of Absolute after the transition to OS-present is
+	// retained between both launches of the boot option image.
+	s.testMeasureImageLoad(c, &testFwMeasureImageLoadData{
+		alg:   tpm2.HashAlgorithmSHA256,
+		pcrs:  MakePcrFlags(internal_efi.BootManagerCodePCR),
+		image: newMockImage().appendSignatures(efitest.ReadWinCertificateAuthenticodeDetached(c, shimUbuntuSig4)),
+		log: efitest.NewLog(c, &efitest.LogOptions{
+			Algorithms:                        []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256, tpm2.HashAlgorithmSHA1},
+			PreOSBootOptionLaunch:             true,
+			IncludeOSPresentFirmwareAppLaunch: efi.MakeGUID(0x821aca26, 0x29ea, 0x4993, 0x839f, [...]byte{0x59, 0x7f, 0xc0, 0x21, 0x70, 0x8d}),
+		}),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "3d6772b4f84ed47595d72a2c4c5ffd15f5bb72c7507fe26f2aaee2c69d5633ba")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")}, // EV_SEPARATOR
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "59b1f92051a43fea7ac3a846f2714c3e041a4153d581acd585914bcff2ad2781")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+		},
+	})
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageLoadSecureBootPolicyAndBootManagerCodeProfilePreOSBootOptionLaunch(c *C) {
+	// Verify that the verification of the boot option image is predicted once, and that the
+	// boot option image is measured twice.
+	verificationDigest := testutil.DecodeHexString(c, "4d4a8e2c74133bbdc01a16eaf2dbb5d575afeb36f5d8dfcf609ae043909e2ee9")
+
+	s.testMeasureImageLoad(c, &testFwMeasureImageLoadData{
+		alg:   tpm2.HashAlgorithmSHA256,
+		pcrs:  MakePcrFlags(internal_efi.BootManagerCodePCR, internal_efi.SecureBootPolicyPCR),
+		db:    msDb(c),
+		image: newMockImage().appendSignatures(efitest.ReadWinCertificateAuthenticodeDetached(c, shimUbuntuSig4)),
+		log: efitest.NewLog(c, &efitest.LogOptions{
+			Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256, tpm2.HashAlgorithmSHA1},
+			PreOSBootOptionLaunch: true,
+		}),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 7, eventType: mockPcrBranchExtendEvent, digest: verificationDigest},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "3d6772b4f84ed47595d72a2c4c5ffd15f5bb72c7507fe26f2aaee2c69d5633ba")},
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")}, // EV_SEPARATOR
+			{pcr: 4, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "bf6b6dfdb1f6435a81e4808db7f846d86d170566e4753d4384fdab6504be4fb9")},
+		},
+		verificationDigest: verificationDigest,
 	})
 }

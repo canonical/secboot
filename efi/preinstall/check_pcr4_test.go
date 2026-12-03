@@ -589,3 +589,49 @@ func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsBadUnexpectedFirstOSPres
 // - Image open errors.
 // - efi.ComputePeImageDigest errors.
 // - internal_efi.IsAbsoluteAgentLaunch error.
+
+func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsGoodPreOSBootOptionLaunch(c *C) {
+	// Test good result on firmware that loads the boot option image before the
+	// transition to OS-present as well as after it.
+	err := s.testCheckBootManagerCodeMeasurements(c, &testCheckBootManagerCodeMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(efitest.NewLog(c, &efitest.LogOptions{
+				Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+				PreOSBootOptionLaunch: true,
+			})),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		images: []secboot_efi.Image{
+			&mockImage{contents: []byte("mock shim executable"), digest: shimDigestDefault},
+			&mockImage{contents: []byte("mock grub executable"), digest: grubDigestDefault},
+			&mockImage{contents: []byte("mock kernel executable"), digest: kernelDigestDefault},
+		},
+		expectedResult: new(BootManagerCodeResult),
+	})
+	c.Check(err, IsNil)
+}
+
+func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsGoodPreOSBootOptionLaunchWithAbsolute(c *C) {
+	// Test good result on firmware that loads the boot option image before the
+	// transition to OS-present as well as after it, with Absolute launched
+	// after the transition.
+	err := s.testCheckBootManagerCodeMeasurements(c, &testCheckBootManagerCodeMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(efitest.NewLog(c, &efitest.LogOptions{
+				Algorithms:                        []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+				PreOSBootOptionLaunch:             true,
+				IncludeOSPresentFirmwareAppLaunch: efi.MakeGUID(0x821aca26, 0x29ea, 0x4993, 0x839f, [...]byte{0x59, 0x7f, 0xc0, 0x21, 0x70, 0x8d}),
+			})),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		images: []secboot_efi.Image{
+			&mockImage{contents: []byte("mock shim executable"), digest: shimDigestDefault},
+			&mockImage{contents: []byte("mock grub executable"), digest: grubDigestDefault},
+			&mockImage{contents: []byte("mock kernel executable"), digest: kernelDigestDefault},
+		},
+		expectedResult: &BootManagerCodeResult{HasAbsolute: true},
+	})
+	c.Check(err, IsNil)
+}

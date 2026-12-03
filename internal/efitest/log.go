@@ -191,6 +191,7 @@ type LogOptions struct {
 	NoSBAT                            bool                            // omit the SbatLevel measurement to mimic older versions of shim
 	PreOSVerificationUsesDigests      crypto.Hash                     // Whether Driver or SysPrep launches are verified using a digest
 	DisableDeployedMode               bool                            // Whether deployed/audit modes are disabled and we have UEFI 2.5
+	PreOSBootOptionLaunch             bool                            // Whether the firmware loads the boot option image before the transition to OS-present as well
 }
 
 // NewLog creates a mock TCG log for testing. The log will look like a standard
@@ -641,6 +642,61 @@ func NewLog(c *C, opts *LogOptions) *tcglog.Log {
 				VariableData: optionBytes}})
 	}
 
+	// Mock shim verification and launch. These are closures because some firmware
+	// loads the boot option image before the transition to OS-present as well.
+	measureShimVerification := func() {
+		if !opts.SecureBootDisabled && (opts.PreOSVerificationUsesDigests != crypto.Hash(0) || (!opts.IncludeDriverLaunch && !opts.IncludeSysPrepAppLaunch)) {
+			esd := &efi.SignatureData{
+				Owner: efi.MakeGUID(0x77fa9abd, 0x0359, 0x4d32, 0xbd60, [...]uint8{0x28, 0xf4, 0xe7, 0x8f, 0x78, 0x4b}),
+				Data:  testutil.DecodePEMType(c, "CERTIFICATE", msUefiCACert)}
+			esdBytes := new(bytes.Buffer)
+			esd.Write(esdBytes)
+			data := &tcglog.EFIVariableData{
+				VariableName: efi.ImageSecurityDatabaseGuid,
+				UnicodeName:  "db",
+				VariableData: esdBytes.Bytes()}
+			builder.hashLogExtendEvent(c, data, &logEvent{
+				pcrIndex:  7,
+				eventType: tcglog.EventTypeEFIVariableAuthority,
+				data:      data})
+		}
+	}
+	measureShimLaunch := func() {
+		pe := bytesHashData("mock shim executable")
+		data := &tcglog.EFIImageLoadEvent{
+			LocationInMemory: 0x6556c018,
+			LengthInMemory:   955072,
+			DevicePath: efi.DevicePath{
+				&efi.ACPIDevicePathNode{
+					HID: 0x0a0341d0,
+					UID: 0x0},
+				&efi.PCIDevicePathNode{
+					Function: 0x0,
+					Device:   0x1d},
+				&efi.PCIDevicePathNode{
+					Function: 0x0,
+					Device:   0x0},
+				&efi.NVMENamespaceDevicePathNode{
+					NamespaceID:   0x1,
+					NamespaceUUID: efi.EUI64{}},
+				&efi.HardDriveDevicePathNode{
+					PartitionNumber: 1,
+					PartitionStart:  0x800,
+					PartitionSize:   0x100000,
+					Signature:       efi.GUIDHardDriveSignature(efi.MakeGUID(0x66de947b, 0xfdb2, 0x4525, 0xb752, [...]uint8{0x30, 0xd6, 0x6b, 0xb2, 0xb9, 0x60})),
+					MBRType:         efi.GPT},
+				efi.FilePathDevicePathNode("\\EFI\\ubuntu\\shimx64.efi")}}
+		builder.hashLogExtendEvent(c, pe, &logEvent{
+			pcrIndex:  4,
+			eventType: tcglog.EventTypeEFIBootServicesApplication,
+			data:      data})
+	}
+	if opts.PreOSBootOptionLaunch {
+		// Mock firmware that loads the boot option image before the transition to OS-present.
+		measureShimVerification()
+		measureShimLaunch()
+	}
+
 	// Mock boundary between pre-OS and OS-present
 	if !opts.NoCallingEFIApplicationEvent {
 		data := tcglog.EFICallingEFIApplicationEvent
@@ -682,20 +738,9 @@ func NewLog(c *C, opts *LogOptions) *tcglog.Log {
 	}
 
 	// Mock shim launch
-	if !opts.SecureBootDisabled && (opts.PreOSVerificationUsesDigests != crypto.Hash(0) || (!opts.IncludeDriverLaunch && !opts.IncludeSysPrepAppLaunch)) {
-		esd := &efi.SignatureData{
-			Owner: efi.MakeGUID(0x77fa9abd, 0x0359, 0x4d32, 0xbd60, [...]uint8{0x28, 0xf4, 0xe7, 0x8f, 0x78, 0x4b}),
-			Data:  testutil.DecodePEMType(c, "CERTIFICATE", msUefiCACert)}
-		esdBytes := new(bytes.Buffer)
-		esd.Write(esdBytes)
-		data := &tcglog.EFIVariableData{
-			VariableName: efi.ImageSecurityDatabaseGuid,
-			UnicodeName:  "db",
-			VariableData: esdBytes.Bytes()}
-		builder.hashLogExtendEvent(c, data, &logEvent{
-			pcrIndex:  7,
-			eventType: tcglog.EventTypeEFIVariableAuthority,
-			data:      data})
+	if !opts.PreOSBootOptionLaunch {
+		// Firmware only measures the verification of an image once.
+		measureShimVerification()
 	}
 	{
 		gptData := &tcglog.EFIGPTData{
@@ -740,36 +785,7 @@ func NewLog(c *C, opts *LogOptions) *tcglog.Log {
 			eventType: tcglog.EventTypeEFIGPTEvent,
 			data:      gptData})
 	}
-	{
-		pe := bytesHashData("mock shim executable")
-		data := &tcglog.EFIImageLoadEvent{
-			LocationInMemory: 0x6556c018,
-			LengthInMemory:   955072,
-			DevicePath: efi.DevicePath{
-				&efi.ACPIDevicePathNode{
-					HID: 0x0a0341d0,
-					UID: 0x0},
-				&efi.PCIDevicePathNode{
-					Function: 0x0,
-					Device:   0x1d},
-				&efi.PCIDevicePathNode{
-					Function: 0x0,
-					Device:   0x0},
-				&efi.NVMENamespaceDevicePathNode{
-					NamespaceID:   0x1,
-					NamespaceUUID: efi.EUI64{}},
-				&efi.HardDriveDevicePathNode{
-					PartitionNumber: 1,
-					PartitionStart:  0x800,
-					PartitionSize:   0x100000,
-					Signature:       efi.GUIDHardDriveSignature(efi.MakeGUID(0x66de947b, 0xfdb2, 0x4525, 0xb752, [...]uint8{0x30, 0xd6, 0x6b, 0xb2, 0xb9, 0x60})),
-					MBRType:         efi.GPT},
-				efi.FilePathDevicePathNode("\\EFI\\ubuntu\\shimx64.efi")}}
-		builder.hashLogExtendEvent(c, pe, &logEvent{
-			pcrIndex:  4,
-			eventType: tcglog.EventTypeEFIBootServicesApplication,
-			data:      data})
-	}
+	measureShimLaunch()
 	if !opts.NoSBAT {
 		data := &tcglog.EFIVariableData{
 			VariableName: efi.MakeGUID(0x605dab50, 0xe046, 0x4300, 0xabb6, [...]uint8{0x3d, 0xd8, 0x10, 0xdd, 0x8b, 0x23}),

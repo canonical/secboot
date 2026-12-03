@@ -43,10 +43,18 @@ const (
 // events (pre-OS events and events related to loading of OS components).
 type fwLoadHandler struct {
 	log *tcglog.Log
+
+	// preOSBootOptionLaunch describes a launch of the boot option image before
+	// the transition to OS-present, if the firmware does this. See
+	// internal_efi.FindPreOSBootOptionLaunch.
+	preOSBootOptionLaunch *internal_efi.PreOSBootOptionLaunch
 }
 
 var newFwLoadHandler = func(log *tcglog.Log) imageLoadHandler {
-	return &fwLoadHandler{log: log}
+	return &fwLoadHandler{
+		log:                   log,
+		preOSBootOptionLaunch: internal_efi.FindPreOSBootOptionLaunch(log),
+	}
 }
 
 func (h *fwLoadHandler) measureSeparator(ctx pcrBranchContext, pcr tpm2.Handle, event *tcglog.Event) error {
@@ -277,6 +285,13 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 			// Record that we've seen this - we should only see it once. We abort
 			// once we've seen this *and* the transition to OS-present.
 			measuredSecureBootSeparator = true
+		case h.preOSBootOptionLaunch != nil && e == h.preOSBootOptionLaunch.VerificationEvent:
+			// This is the verification of the boot option image by firmware that loads
+			// it before the transition to OS-present (see the comments in
+			// measureBootManagerCodePreOS). It's predicted from the initial boot loader
+			// image in MeasureImageLoad rather than copied from the log, so that the
+			// profile remains correct if the initial boot loader is signed by a different
+			// authority.
 		case e.PCRIndex == internal_efi.SecureBootPolicyPCR && e.EventType == tcglog.EventTypeEFIVariableAuthority:
 			// Pre-OS secure boot verification event. This must be retained, and we
 			// support this being measured either before or after the EV_SEPARATOR event
@@ -471,7 +486,30 @@ func (h *fwLoadHandler) measureBootManagerCodePreOS(ctx pcrBranchContext) error 
 	// transition is signalled by measuring separators to the remaining PCRs. The UEFI specification says that
 	// system preparation applications are executed before the ready to boot signal, which is when the transition
 	// from pre-OS to OS-present occurs, so I think we can be confident that we're correct here.
-	events := h.log.Events
+	//
+	// Some firmware implementations load the image associated with the boot option before the ready to boot
+	// signal, so it is measured both before and after the transition to OS-present. In this case, only the
+	// events before this launch are replayed here. The launch itself is predicted from the initial boot loader
+	// image in MeasureImageLoad, which also replays the rest of the transition to OS-present. This
+	// means that the PCR4 value for a branch is only complete once the initial boot loader has been
+	// measured, which is always the case for a profile that includes this PCR because the initial
+	// boot loader is measured to it.
+	if h.preOSBootOptionLaunch != nil {
+		for _, event := range h.log.Events[:h.preOSBootOptionLaunch.Index] {
+			if event.PCRIndex != internal_efi.BootManagerCodePCR {
+				continue
+			}
+			ctx.ExtendPCR(internal_efi.BootManagerCodePCR, event.Digests[ctx.PCRAlg()])
+		}
+		return nil
+	}
+
+	return h.measureBootManagerCodeTransitionToOSPresent(ctx, h.log.Events)
+}
+
+// measureBootManagerCodeTransitionToOSPresent replays the supplied events to PCR4 up to and including
+// the transition to OS-present, and then any OS-present launch associated with Absolute.
+func (h *fwLoadHandler) measureBootManagerCodeTransitionToOSPresent(ctx pcrBranchContext, events []*tcglog.Event) error {
 	measuredSeparator := false
 	for len(events) > 0 {
 		event := events[0]
@@ -576,6 +614,20 @@ func (h *fwLoadHandler) MeasureImageLoad(ctx pcrBranchContext, image peImageHand
 	m := newFwImageLoadMeasurer(ctx, image)
 	if err := m.measure(); err != nil {
 		return nil, xerrors.Errorf("cannot measure image: %w", err)
+	}
+
+	if ctx.PCRs().Contains(internal_efi.BootManagerCodePCR) {
+		if h.preOSBootOptionLaunch != nil {
+			// The firmware loaded this image before the transition to OS-present, and the
+			// measurement above predicts that. Replay the rest of the transition to OS-present
+			// and then predict the image being measured again.
+			if err := h.measureBootManagerCodeTransitionToOSPresent(ctx, h.log.Events[h.preOSBootOptionLaunch.Index+1:]); err != nil {
+				return nil, fmt.Errorf("cannot measure boot manager code: %w", err)
+			}
+			if err := m.measurePEImageDigest(); err != nil {
+				return nil, xerrors.Errorf("cannot measure image: %w", err)
+			}
+		}
 	}
 	return lookupImageLoadHandler(ctx, image)
 }
