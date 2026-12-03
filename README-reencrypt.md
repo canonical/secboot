@@ -39,7 +39,7 @@ a crafted `disk.img` file.
 Mechanism "none" directly feeds the unlock key to the underlying LUKS2 container.
 
 - Setup:
-```
+```bash
 DEVICE=disk.img
 dd if=/dev/zero of=$DEVICE bs=1G count=2
 UNLOCK_KEY_HEX=30303030303131313132323232333333333434343435353535363636363737373738383838
@@ -68,11 +68,10 @@ You should get something like this printed:
 ```
 
 - Reencrypt:
-```
+```bash
 # Activate the encrypted volume
 echo $UNLOCK_KEY_HEX | sudo ./secboot-tool activate $LOOPDEV crypt02
-# (an error "named keyslot does not contain key data yet" may be displayed but
-# the command still succeeds)
+# (an error "named keyslot does not contain key data yet" may be displayed but the command still succeeds)
 
 # Reencrypt
 echo default:$UNLOCK_KEY_HEX | sudo ./secboot-tool reencrypt crypt02
@@ -104,7 +103,7 @@ the LUKS passphrase in a LUKS token, the passphrase being encrypted by a
 protector key.
 
 - Setup:
-```
+```bash
 # Initialize the encrypted volume with a protector key "0000"
 DEVICE=disk.img
 dd if=/dev/zero of=$DEVICE bs=1G count=2
@@ -149,7 +148,7 @@ You should get something like this printed:
 ```
 
 - Reencrypt:
-```
+```bash
 echo 30303030 | sudo ./secboot-tool activate --mechanism plainkey $LOOPDEV crypt02
 echo default:$UNLOCK_KEY_HEX | sudo ./secboot-tool reencrypt crypt02
 ```
@@ -168,7 +167,7 @@ completed
 ```
 
 - Deactivate:
-```
+```bash
 sudo ./secboot-tool deactivate crypt02
 sudo losetup -d $LOOPDEV
 ```
@@ -176,7 +175,7 @@ sudo losetup -d $LOOPDEV
 ### Test with multiple keyslots
 
 - Setup:
-```
+```bash
 # Initialize the encrypted volume
 DEVICE=disk.img
 dd if=/dev/zero of=$DEVICE bs=1G count=2
@@ -200,8 +199,8 @@ echo '{"type":"ubuntu-fde","keyslots":["2"],"ubuntu_fde_name":"default-fallback"
 ```
 
 - Reencrypt:
-```
-echo -n "$PWD1" | sudo cryptsetup open $LOOPDEV crypt02 --key-file -
+```bash
+echo 3132330a343536 | sudo ./secboot-tool activate $LOOPDEV crypt02
 
 sudo ./secboot-tool reencrypt crypt02 << EOF
 default:3132330a343536
@@ -224,13 +223,13 @@ completed
 ```
 
 - Deactivate:
-```
+```bash
 sudo ./secboot-tool deactivate crypt02
 sudo losetup -d $LOOPDEV
 ```
 
 - Check that all 3 keyslots have been retained:
-```
+```bash
 echo -n "${PWD1}" | cryptsetup open $DEVICE --test-passphrase --key-file -
 echo -n "${PWD2}" | cryptsetup open $DEVICE --test-passphrase --key-file -
 echo -n "${PWD3}" | cryptsetup open $DEVICE --test-passphrase --key-file -
@@ -272,7 +271,7 @@ volumes with `-overlay` and `-hotzone-forward` suffixes.
 This section shows how to reproduce this case and how to deal with it.
 
 - Initialize a file-backed device for testing:
-```
+```bash
 DEVICE=disk.img
 dd if=/dev/zero of=$DEVICE bs=1G count=2
 LOOPDEV=$(sudo losetup -f)
@@ -287,7 +286,7 @@ echo $UNLOCK_KEY_HEX | sudo ./secboot-tool activate $LOOPDEV crypt02
 ```
 
 - Print the mapping (device numbers may differ):
-```
+```bash
 sudo dmsetup ls | grep crypt02
 
 sudo dmsetup table | grep crypt02
@@ -300,7 +299,7 @@ crypt02: 0 4179968 crypt aes-xts-plain64 :64:logon:cryptsetup:500ea526-73ef-447a
 
 - Start reencrypting, and while the `running:...` lines are being printed,
   interrupt with Control-Z (then `kill -KILL %1` if needed):
-```
+```bash
 echo default:$UNLOCK_KEY_HEX | sudo ./secboot-tool reencrypt crypt02
 ```
 you should get something like this printed:
@@ -316,7 +315,7 @@ running: 1009778688 / 2140143616
 ```
 
 - Print the mapping:
-```
+```bash
 sudo dmsetup ls | grep crypt02
 ```
 You should get something like this:
@@ -326,7 +325,7 @@ crypt02-hotzone-forward (252:3)
 crypt02-overlay (252:4)
 ```
 ... then:
-```
+```bash
 sudo dmsetup table | grep crypt02
 ```
 You should get something like this:
@@ -338,13 +337,13 @@ crypt02-overlay: 3944448 235520 crypt aes-xts-plain64 :64:logon:cryptsetup:2b215
 ```
 
 - Deactivate the top-level volume `crypt02`
-```
+```bash
 sudo ./secboot-tool deactivate crypt02
 sudo losetup -d $LOOPDEV
 ```
 
 - Nothing is left active:
-```
+```bash
 sudo dmsetup ls | grep crypt02
 sudo dmsetup table | grep crypt02
 ```
