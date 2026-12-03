@@ -89,48 +89,51 @@ func (r reencryptionImpl) Initialize(ctx context.Context, unlockKeys map[string]
 	return luks2.ReencryptInitialize(ctx, r.dmActiveName, unlockKeysOrdered)
 }
 
-func decodeReencryptionProgressDetails(bytes []byte) (secboot.ReencryptionProgressDetails, error) {
-	if len(bytes) == 0 {
-		return secboot.ReencryptionProgressDetails{}, fmt.Errorf("empty")
+// scanProgressLines reads from a pipe (stdout or stderr), line by line
+// and reports cryptsetup progress events and error messages.
+func scanProgressLines(pipe io.Reader, progressQueue chan<- secboot.ReencryptionProgressEvent, outputDone chan<- struct{}, isStderr bool) {
+	scanner := bufio.NewScanner(pipe)
+	for scanner.Scan() {
+		rawBytes := scanner.Bytes()
+		if isStderr {
+			// This comes from stderr of the child
+			progressQueue <- secboot.ReencryptionProgressEvent{
+				Type:  secboot.ReencryptionProgressRunning,
+				Error: fmt.Errorf("stderr: %v", string(rawBytes))}
+		} else {
+			// This comes from stdout, we expect JSON format
+			var details secboot.ReencryptionProgressDetails
+			err := json.Unmarshal(rawBytes, &details)
+			if err != nil {
+				progressQueue <- secboot.ReencryptionProgressEvent{
+					Type:  secboot.ReencryptionProgressRunning,
+					Error: fmt.Errorf("cannot decode JSON: %w (%v)", err, string(rawBytes))}
+			} else {
+				progressQueue <- secboot.ReencryptionProgressEvent{
+					Type:    secboot.ReencryptionProgressRunning,
+					Details: details}
+			}
+		}
 	}
-	if bytes[0] != '{' {
-		// This is not JSON but probably an error message.
-		return secboot.ReencryptionProgressDetails{}, fmt.Errorf("cryptsetup error: %v", string(bytes))
-	}
-	var details secboot.ReencryptionProgressDetails
-	err := json.Unmarshal(bytes, &details)
+	err := scanner.Err()
 	if err != nil {
-		return secboot.ReencryptionProgressDetails{}, fmt.Errorf("cannot decode JSON: %w (%v)", err, string(bytes))
+		progressQueue <- secboot.ReencryptionProgressEvent{
+			Type:  secboot.ReencryptionProgressRunning,
+			Error: err}
 	}
-	return details, nil
+	outputDone <- struct{}{}
 }
 
+// superviseReencryption reads from the child's stdout and stderr and
+// collects progress data or error messages, until the child process
+// terminates.
 func superviseReencryption(cmd *exec.Cmd, stdoutPipe io.ReadCloser, stderrPipe io.ReadCloser, outChan chan<- secboot.ReencryptionProgressEvent) {
 	outChan <- secboot.ReencryptionProgressEvent{Type: secboot.ReencryptionProgressStarted}
 
-	// Helper function to scan a pipe line by line
-	streamLines := func(pipe io.Reader, outputDone chan<- struct{}) {
-		scanner := bufio.NewScanner(pipe)
-		for scanner.Scan() {
-			rawBytes := scanner.Bytes() // should be in JSON format
-			details, err := decodeReencryptionProgressDetails(rawBytes)
-			if err != nil {
-				outChan <- secboot.ReencryptionProgressEvent{Type: secboot.ReencryptionProgressRunning, Error: err}
-			} else {
-				outChan <- secboot.ReencryptionProgressEvent{Type: secboot.ReencryptionProgressRunning, Details: details}
-			}
-		}
-		err := scanner.Err()
-		if err != nil {
-			outChan <- secboot.ReencryptionProgressEvent{Type: secboot.ReencryptionProgressRunning, Error: err}
-		}
-		outputDone <- struct{}{}
-	}
-
 	// Read stdout and stderr concurrently
 	outputDone := make(chan struct{}, 2)
-	go streamLines(stdoutPipe, outputDone)
-	go streamLines(stderrPipe, outputDone)
+	go scanProgressLines(stdoutPipe, outChan, outputDone, false)
+	go scanProgressLines(stderrPipe, outChan, outputDone, true)
 
 	// Wait for both readers to finish digesting the streams
 	<-outputDone

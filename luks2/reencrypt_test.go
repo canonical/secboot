@@ -385,11 +385,11 @@ EOF
 
 	c.Check(messages[2].Type, Equals, secboot.ReencryptionProgressRunning)
 	c.Check(messages[2].Details, DeepEquals, secboot.ReencryptionProgressDetails{})
-	c.Check(messages[2].Error, ErrorMatches, "cryptsetup error: invalid json 888")
+	c.Check(messages[2].Error, ErrorMatches, "cannot decode JSON: .*invalid json 888.*")
 
 	c.Check(messages[3].Type, Equals, secboot.ReencryptionProgressRunning)
 	c.Check(messages[3].Details, DeepEquals, secboot.ReencryptionProgressDetails{})
-	c.Check(messages[3].Error, ErrorMatches, "empty*")
+	c.Check(messages[3].Error, ErrorMatches, "cannot decode JSON: unexpected end of JSON input \\(\\)")
 
 	c.Check(messages[4].Type, Equals, secboot.ReencryptionProgressRunning)
 	c.Check(messages[4].Details, DeepEquals, secboot.ReencryptionProgressDetails{
@@ -402,6 +402,42 @@ EOF
 	c.Check(messages[4].Error, IsNil)
 
 	c.Check(messages[5].Type, Equals, secboot.ReencryptionProgressCompleted)
+}
+
+func (s *reencryptSuite) TestResumeStderr(c *C) {
+	scriptMockCryptsetup := `cat << EOF >&2
+some message on stderr
+EOF
+	`
+	mockCryptsetup := snapd_testutil.MockCommand(c, "cryptsetup", scriptMockCryptsetup)
+	defer mockCryptsetup.Restore()
+
+	reencryption := NewReencryptionImpl("/dev/sda1", "some-active-name")
+
+	progress, err := reencryption.Resume(context.Background(), []byte{3, 3, 3})
+	c.Assert(err, IsNil)
+
+	messages := []secboot.ReencryptionProgressEvent{}
+	var msg secboot.ReencryptionProgressEvent
+	for msg = range progress {
+		messages = append(messages, msg)
+		if msg.Type == secboot.ReencryptionProgressCompleted {
+			break
+		}
+		if msg.Type == secboot.ReencryptionProgressError {
+			break
+		}
+	}
+
+	c.Check(messages, HasLen, 3)
+
+	c.Check(messages[0].Type, Equals, secboot.ReencryptionProgressStarted)
+
+	c.Check(messages[1].Type, Equals, secboot.ReencryptionProgressRunning)
+	c.Check(messages[1].Details, DeepEquals, secboot.ReencryptionProgressDetails{})
+	c.Check(messages[1].Error, ErrorMatches, "stderr: some message on stderr")
+
+	c.Check(messages[2].Type, Equals, secboot.ReencryptionProgressCompleted)
 }
 
 func (s *reencryptSuite) TestResumeErrExit2(c *C) {
