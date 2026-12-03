@@ -37,7 +37,6 @@ import (
 	. "gopkg.in/check.v1"
 
 	"github.com/snapcore/secboot"
-	"github.com/snapcore/secboot/internal/testutil"
 	"github.com/snapcore/secboot/internal/tpm2test"
 	secboot_tpm2 "github.com/snapcore/secboot/tpm2"
 )
@@ -90,11 +89,7 @@ func (s *compatTestSuiteBase) SetUpTest(c *C) {
 		}()
 	}
 
-	opts := tpm2_testutil.TPMSimulatorOptions{
-		SourcePath: s.dataPath + "/NVChip",
-		WorkDir:    testutil.GetTpmSimulatorWorkDir(),
-	}
-	simulatorShutdown, err := tpm2_testutil.LaunchTPMSimulator(&opts)
+	simulatorShutdown, err := tpm2_testutil.LaunchTPMSimulator(&tpm2_testutil.TPMSimulatorOptions{SourcePath: s.dataPath + "/NVChip"})
 	c.Assert(err, IsNil)
 
 	s.InitCleanup(c)
