@@ -9,7 +9,6 @@ import (
 	"github.com/snapcore/secboot/log"
 	_ "github.com/snapcore/secboot/luks2" // This gets the LUKS2 backend initialized
 	"os"
-	"strconv"
 	"strings"
 )
 
@@ -176,7 +175,6 @@ func reencryptInitializeInternal(activeName string, unlockKeysHex []string) erro
 
 	// Get unlock keys from format ["KEYSLOT-NAME:UNLOCK-KEY-HEX", ...]
 	unlockKeys := make(map[string][]byte)
-	anonymousKeyslotIndex := 0 // used to assign an index if keyslotName is empty
 	for _, unlockKeySpec := range unlockKeysHex {
 		// split name:hex into a map
 		keyslotName, unlockKeyHex, err := splitUnlockKeySpec(unlockKeySpec)
@@ -184,9 +182,7 @@ func reencryptInitializeInternal(activeName string, unlockKeysHex []string) erro
 			return err
 		}
 		if len(keyslotName) == 0 {
-			// This is a key with no given keyslot name. Use the index.
-			keyslotName = strconv.Itoa(anonymousKeyslotIndex)
-			anonymousKeyslotIndex++
+			return fmt.Errorf("invalid empty <keyslot-name>")
 		}
 
 		unlockKey, err := hex.DecodeString(unlockKeyHex)
