@@ -17,6 +17,7 @@ Commands:
     deactivate                Deactivate (close) an encrypted container	
     get-unlockkey-from-kernel Get an unlock key from the kernel's keyring
     print-tokens              Print tokens of a LUKS2 device
+    reencrypt                 Reencrypt a LUKS voume
 `
 
 func die(message string) {
