@@ -34,6 +34,6 @@ func GetTpmSimulatorWorkDir() string {
 		fmt.Fprintf(os.Stderr, "Cannot get TPM simulator work dir: XDG_RUNTIME_DIR not set\n")
 		return ""
 	}
-	mssimSnapName := "tpm2-simulator-chrisccoulson"
+	mssimSnapName := "tpm2-simulator"
 	return filepath.Join(runDir, "snap."+mssimSnapName)
 }
