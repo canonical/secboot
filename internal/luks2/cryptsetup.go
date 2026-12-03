@@ -89,7 +89,7 @@ const (
 type CryptsetupStatus struct {
 	// Device is the underlying disk device of the active LUKS volume
 	Device string
-	// Reencryption indicates the state of reencryption
+	// Reencryption indicates the state of reencryption. Possible values: "", "in-progress".
 	Reencryption string
 	// LuksType indicates if the volume is recognized as a LUKS2 device ("LUKS2") or not ("n/a")
 	CryptsetupType string
@@ -596,7 +596,12 @@ func ReencryptInitialize(ctx context.Context, activeName string, unlockKeys [][]
 	args := []string{
 		"reencrypt",
 		"--type", "luks2",
-		// read existing key from stdin
+		// cryptsetup reencrypt has a mode where several keys can be specified:
+		// these keys are concatenated in one byte stream and are read by cryptsetup
+		// on stdin; to distinguish when one key ends and another starts, cryptsetup
+		// uses --keys-from-stdin-sizes to specify th sizes of the keys.
+		// For example: --keys-from-stdin-sizes 3,5 where 3 is the size in bytes of
+		// the first key, 5 is the size in bytes of the second key, and so on.
 		"--keys-from-stdin-sizes", strings.Join(sizes, ","),
 		"--batch-mode",
 		"--init-only",
