@@ -231,10 +231,8 @@ func reencryptResumeInternal(activeName string, unlockKeyHex string) error {
 		return fmt.Errorf("cannot resume reencryption of '%v': %w", activeName, err)
 	}
 
-	i := 0
 	var msg secboot.ReencryptionProgressEvent
 	for msg = range reencProgressChannel {
-		i++
 		switch msg.Type {
 		case secboot.ReencryptionProgressCompleted:
 			fmt.Printf("%v\n", msg.Type)
