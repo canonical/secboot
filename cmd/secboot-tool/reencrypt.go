@@ -46,8 +46,6 @@ Examples:
 `
 
 var optsReencrypt struct {
-	// Slice of bool will append 'true' each time the option
-	// is encountered (can be set multiple times, like -vvv)
 	Verbose bool `short:"v" long:"verbose" description:"Show verbose debug information"`
 	Help    bool `short:"h" long:"help" description:"Show help"`
 
@@ -84,13 +82,10 @@ func cmdReencrypt(args []string) error {
 	} else if optsReencrypt.Resume {
 		err = reencryptResume(positionalArgs...)
 	} else {
-		err = reencryptInitResume(positionalArgs...)
+		err = reencryptAll(positionalArgs...)
 	}
 
-	if err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 // splitUnlockKeySpec splits "KEY:VALUE" into "KEY" and "VALUE"
@@ -102,7 +97,7 @@ func splitUnlockKeySpec(s string) (string, string, error) {
 	return items[0], items[1], nil
 }
 
-func reencryptInitResume(args ...string) error {
+func reencryptAll(args ...string) error {
 
 	if len(args) != 1 {
 		return fmt.Errorf("reencrypt: bad argument count")
@@ -122,7 +117,6 @@ func reencryptInitResume(args ...string) error {
 
 	err = reencryptInitializeInternal(activeName, unlockKeysHex)
 	if err != nil {
-		fmt.Printf("Cannot initialize reencryption of %v: %v\n", activeName, err)
 		return err
 	}
 
@@ -134,7 +128,6 @@ func reencryptInitResume(args ...string) error {
 	}
 	err = reencryptResumeInternal(activeName, unlockKey)
 	if err != nil {
-		fmt.Printf("Cannot resume reencryption of %v: %v\n", activeName, err)
 		return err
 	}
 	return nil
@@ -178,7 +171,7 @@ func reencryptInitializeInternal(activeName string, unlockKeysHex []string) erro
 
 	reencryption, err := secboot.ReencryptionForActiveVolume(activeName)
 	if err != nil {
-		return fmt.Errorf("Cannot find active volume: %w\n", err)
+		return fmt.Errorf("cannot find active volume '%v': %w", activeName, err)
 	}
 
 	// Get unlock keys from format ["KEYSLOT-NAME:UNLOCK-KEY-HEX", ...]
@@ -198,14 +191,14 @@ func reencryptInitializeInternal(activeName string, unlockKeysHex []string) erro
 
 		unlockKey, err := hex.DecodeString(unlockKeyHex)
 		if err != nil {
-			return fmt.Errorf("Malformed hex '%v': %w", unlockKeyHex, err)
+			return fmt.Errorf("malformed hex '%v': %w", unlockKeyHex, err)
 		}
 		unlockKeys[keyslotName] = unlockKey
 	}
 
 	err = reencryption.Initialize(context.Background(), unlockKeys)
 	if err != nil {
-		return fmt.Errorf("Cannot initialize: %w", err)
+		return fmt.Errorf("cannot initialize reencryption of '%v': %w", activeName, err)
 	}
 	return nil
 }
@@ -229,18 +222,17 @@ func reencryptResumeInternal(activeName string, unlockKeyHex string) error {
 	log.Infof("reencrypt resume %v", activeName)
 	unlockKey, err := hex.DecodeString(unlockKeyHex)
 	if err != nil {
-		return fmt.Errorf("Malformed hex '%v': %w", unlockKeyHex, err)
+		return fmt.Errorf("malformed hex '%v': %w", unlockKeyHex, err)
 	}
 
 	reencryption, err := secboot.ReencryptionForActiveVolume(activeName)
 	if err != nil {
-		fmt.Printf("Cannot find active volume: %v\n", err)
-		return err
+		return fmt.Errorf("cannot find active volume '%v': %v", activeName, err)
 	}
 
 	reencProgressChannel, err := reencryption.Resume(context.Background(), unlockKey)
 	if err != nil {
-		return fmt.Errorf("cannot resume: %w", err)
+		return fmt.Errorf("cannot resume reencryption of '%v': %w", activeName, err)
 	}
 
 	i := 0
