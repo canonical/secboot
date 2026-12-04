@@ -255,7 +255,7 @@ func (s *storageContainerReader) ListKeyslotNames(ctx context.Context) ([]string
 	return s.impl.ListKeyslotNames(ctx)
 }
 
-// ReadKeyslot implements [secboot.StorageContainerReader.ListKeyslotNames].
+// ReadKeyslot implements [secboot.StorageContainerReader.ReadKeyslot].
 func (s *storageContainerReader) ReadKeyslot(ctx context.Context, name string) (secboot.Keyslot, error) {
 	return s.impl.ReadKeyslot(ctx, name)
 }
