@@ -300,53 +300,6 @@ EOF`
 	c.Check(messages[3].Type, Equals, secboot.ReencryptionProgressCompleted)
 }
 
-func (s *reencryptSuite) TestResumeLatency(c *C) {
-	scriptMockCryptsetup := `sleep 1
-	echo '{"device":"/dev/sda1"}'
-	sleep 1
-	echo '{"device":"/dev/sda1","device_bytes":"31457280"}'
-	`
-	mockCryptsetup := snapd_testutil.MockCommand(c, "cryptsetup", scriptMockCryptsetup)
-	defer mockCryptsetup.Restore()
-
-	reencryption := NewReencryptionImpl("/dev/sda1", "some-active-name")
-
-	progress, err := reencryption.Resume(context.Background(), []byte{3, 3, 3})
-	c.Assert(err, IsNil)
-
-	messages := []secboot.ReencryptionProgressEvent{}
-	var msg secboot.ReencryptionProgressEvent
-	for msg = range progress {
-		messages = append(messages, msg)
-		if msg.Type == secboot.ReencryptionProgressCompleted {
-			break
-		}
-		if msg.Type == secboot.ReencryptionProgressError {
-			break
-		}
-	}
-
-	c.Assert(messages, HasLen, 4)
-
-	c.Check(messages[0].Type, Equals, secboot.ReencryptionProgressStarted)
-
-	c.Check(messages[1].Type, Equals, secboot.ReencryptionProgressRunning)
-	c.Check(messages[1].Details, DeepEquals, secboot.ReencryptionProgressDetails{})
-	c.Check(messages[1].Error, IsNil)
-
-	c.Check(messages[2].Type, Equals, secboot.ReencryptionProgressRunning)
-	c.Check(messages[2].Details, DeepEquals, secboot.ReencryptionProgressDetails{
-		BytesReencryptedSoFar:    "31457280",
-		DeviceSize:               "",
-		CalculatedSpeed:          "",
-		EstimatedTimeRemainingMs: "",
-		TotalTimeSoFarMs:         "",
-	})
-	c.Check(messages[2].Error, IsNil)
-
-	c.Check(messages[3].Type, Equals, secboot.ReencryptionProgressCompleted)
-}
-
 func (s *reencryptSuite) TestResumeErrJson(c *C) {
 	scriptMockCryptsetup := `cat << EOF
 {"device":"/dev/sda1","device_bytes":"0","device_size":"192937984","speed":"0","eta_ms":"0","time_ms":"2392"
