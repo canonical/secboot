@@ -277,7 +277,12 @@ func (s *viewSuite) TestViewReread(c *C) {
 func (s *viewSuite) TestTokenNamesSortedByKeyslotId(c *C) {
 	var testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
 		Metadata: luks2.Metadata{
-			Keyslots: map[int]*luks2.Keyslot{},
+			Keyslots: map[int]*luks2.Keyslot{
+				0: new(luks2.Keyslot),
+				1: new(luks2.Keyslot),
+				2: new(luks2.Keyslot),
+				8: new(luks2.Keyslot),
+			},
 			Tokens: map[int]luks2.Token{
 				0: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{0}, TokenName: "token-slot0"}},
 				1: &RecoveryToken{TokenBase: TokenBase{TokenKeyslots: []int{2}, TokenName: "token-slot2"}},
@@ -293,10 +298,85 @@ func (s *viewSuite) TestTokenNamesSortedByKeyslotId(c *C) {
 	c.Check(err, IsNil)
 }
 
-func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrDuplicateKeyslot(c *C) {
+func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrTwoKeyslots(c *C) {
 	var testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
 		Metadata: luks2.Metadata{
-			Keyslots: map[int]*luks2.Keyslot{},
+			Keyslots: map[int]*luks2.Keyslot{
+				0: new(luks2.Keyslot),
+				1: new(luks2.Keyslot),
+				2: new(luks2.Keyslot),
+				8: new(luks2.Keyslot),
+			},
+			Tokens: map[int]luks2.Token{
+				0: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{0, 0}, TokenName: "token-slot0"}},
+				1: &RecoveryToken{TokenBase: TokenBase{TokenKeyslots: []int{2}, TokenName: "token-slot2"}},
+				2: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{8}, TokenName: "token-slot8"}},
+				4: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{1}, TokenName: "token-slot1"}},
+			}}})
+
+	view, err := NewViewFromCustomHeaderSource(testHeaderLocal)
+	c.Assert(err, IsNil)
+	names, err := view.TokenNamesSortedByKeyslotId()
+	c.Check(names, IsNil)
+	c.Check(err, ErrorMatches, "token .* has 2 keyslots")
+}
+
+func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrZeroKeyslot(c *C) {
+	var testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
+		Metadata: luks2.Metadata{
+			Keyslots: map[int]*luks2.Keyslot{
+				0: new(luks2.Keyslot),
+				1: new(luks2.Keyslot),
+				2: new(luks2.Keyslot),
+				8: new(luks2.Keyslot),
+			},
+			Tokens: map[int]luks2.Token{
+				0: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{}, TokenName: "token-slot0"}},
+				1: &RecoveryToken{TokenBase: TokenBase{TokenKeyslots: []int{2}, TokenName: "token-slot2"}},
+				2: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{8}, TokenName: "token-slot8"}},
+				4: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{1}, TokenName: "token-slot1"}},
+			}}})
+
+	view, err := NewViewFromCustomHeaderSource(testHeaderLocal)
+	c.Assert(err, IsNil)
+	names, err := view.TokenNamesSortedByKeyslotId()
+	c.Check(names, IsNil)
+	c.Check(err, ErrorMatches, "token .* has 0 keyslots")
+}
+
+func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrExtraKeyslot(c *C) {
+	var testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
+		Metadata: luks2.Metadata{
+			Keyslots: map[int]*luks2.Keyslot{
+				0: new(luks2.Keyslot),
+				1: new(luks2.Keyslot),
+				2: new(luks2.Keyslot),
+				3: new(luks2.Keyslot),
+				8: new(luks2.Keyslot),
+			},
+			Tokens: map[int]luks2.Token{
+				0: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{0}, TokenName: "token-slot0"}},
+				1: &RecoveryToken{TokenBase: TokenBase{TokenKeyslots: []int{2}, TokenName: "token-slot2"}},
+				2: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{8}, TokenName: "token-slot8"}},
+				4: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{1}, TokenName: "token-slot1"}},
+			}}})
+
+	view, err := NewViewFromCustomHeaderSource(testHeaderLocal)
+	c.Assert(err, IsNil)
+	names, err := view.TokenNamesSortedByKeyslotId()
+	c.Check(names, IsNil)
+	c.Check(err, ErrorMatches, "the number of keyslots .5. differs from the number of named tokens .4.")
+}
+
+func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrOverlapKeyslot(c *C) {
+	var testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
+		Metadata: luks2.Metadata{
+			Keyslots: map[int]*luks2.Keyslot{
+				0: new(luks2.Keyslot),
+				1: new(luks2.Keyslot),
+				2: new(luks2.Keyslot),
+				8: new(luks2.Keyslot),
+			},
 			Tokens: map[int]luks2.Token{
 				0: &KeyDataToken{TokenBase: TokenBase{TokenKeyslots: []int{0}, TokenName: "token-slot0"}},
 				1: &RecoveryToken{TokenBase: TokenBase{TokenKeyslots: []int{2}, TokenName: "token-slot2a"}},
@@ -307,8 +387,9 @@ func (s *viewSuite) TestTokenNamesSortedByKeyslotIdErrDuplicateKeyslot(c *C) {
 
 	view, err := NewViewFromCustomHeaderSource(testHeaderLocal)
 	c.Assert(err, IsNil)
-	_, err = view.TokenNamesSortedByKeyslotId()
-	c.Check(err, NotNil)
+	names, err := view.TokenNamesSortedByKeyslotId()
+	c.Check(names, IsNil)
+	c.Check(err, ErrorMatches, "token .* has keyslot 2 already used by .*")
 }
 
 func (s *viewSuite) TestIsReencryptionInProgressFalse(c *C) {
