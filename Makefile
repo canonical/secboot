@@ -9,6 +9,7 @@ help:
 # Disable optimization and inlining (to facilitate step-by-step debugging)
 GCFLAGS = -gcflags "-N -l"
 
+# Enable testBinary in order to allow execution of code that should not be released in production
 LDFLAGS = -ldflags "-X github.com/snapcore/secboot/internal/testenv.testBinary=enabled"
 
 # List of packages with unit tests (cmd and tools are excluded)
