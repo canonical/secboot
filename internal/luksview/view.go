@@ -237,6 +237,12 @@ func (v *View) checkNamedTokensMappingWithKeyslots() error {
 // by their keyslot identifier (in ascending order).
 //
 // It also checks that the mapping between named tokens and keyslots is 1:1.
+//
+// The need to sort by keyslot id comes from the underlying cryptsetup program
+// that walks through all keyslots from 0 to 31 and for each active keyslot found,
+// it reads the related passphrase from its stdin.
+// See https://gitlab.com/cryptsetup/cryptsetup/-/blob/main/src/utils_reencrypt.c
+// function reencrypt_unlock_keyslots.
 func (v *View) TokenNamesSortedByKeyslotId() ([]string, error) {
 	tokenNamesByKeyslotId := map[int]string{}
 	var keyslotIdentifiers []int
