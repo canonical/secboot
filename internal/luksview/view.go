@@ -206,24 +206,49 @@ func (v *View) UsedKeyslots() (slots []int) {
 	return slots
 }
 
-// KeyslotNamesSortedById returns the token names sorted
-// by their keyslot identifier (in ascending order)
-// Assumption: there is only one keyslot by token
-func (v *View) TokenNamesSortedByKeyslotId() ([]string, error) {
+// checkNamedTokensMappingWithKeyslots checks the 1:1 mapping between named tokens and keyslots:
+//   - each named token must have exactly 1 keyslot
+//   - keyslots of named tokens must be all different
+//   - there must be exactly as many keyslots as named tokens
+//     (which implies that alls keyslots are assigned to a named token)
+func (v *View) checkNamedTokensMappingWithKeyslots() error {
+	if len(v.UsedKeyslots()) != len(v.namedTokens) {
+		return fmt.Errorf("the number of keyslots (%v) differs from the number of named tokens (%v)",
+			len(v.UsedKeyslots()), len(v.namedTokens))
+	}
+
 	tokenNamesByKeyslotId := map[int]string{}
-	var keyslotIdentifiers []int
 
 	for name, token := range v.namedTokens {
 		keyslots := token.token.Keyslots()
 		if len(keyslots) != 1 {
-			return nil, fmt.Errorf("token %q has %v keyslots", name, len(keyslots))
+			return fmt.Errorf("token %q has %v keyslots", name, len(keyslots))
 		}
 		existing, ok := tokenNamesByKeyslotId[keyslots[0]]
 		if ok {
-			return nil, fmt.Errorf("token %q has keyslot %v already used by %q", name, keyslots[0], existing)
+			return fmt.Errorf("token %q has keyslot %v already used by %q", name, keyslots[0], existing)
 		}
 		tokenNamesByKeyslotId[keyslots[0]] = name
-		keyslotIdentifiers = append(keyslotIdentifiers, keyslots[0])
+	}
+	return nil
+}
+
+// TokenNamesSortedByKeyslotId returns the token names sorted
+// by their keyslot identifier (in ascending order).
+//
+// It also checks that the mapping between named tokens and keyslots is 1:1.
+func (v *View) TokenNamesSortedByKeyslotId() ([]string, error) {
+	tokenNamesByKeyslotId := map[int]string{}
+	var keyslotIdentifiers []int
+
+	if err := v.checkNamedTokensMappingWithKeyslots(); err != nil {
+		return nil, err
+	}
+
+	for name, token := range v.namedTokens {
+		keyslot := token.token.Keyslots()[0] // unicity checked above
+		tokenNamesByKeyslotId[keyslot] = name
+		keyslotIdentifiers = append(keyslotIdentifiers, keyslot)
 	}
 
 	sort.Ints(keyslotIdentifiers)
