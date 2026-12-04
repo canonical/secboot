@@ -19,7 +19,9 @@
 
 package luks2
 
-import "github.com/snapcore/secboot"
+import (
+	"github.com/snapcore/secboot"
+)
 
 type keyslotImpl struct {
 	keyslotType     secboot.KeyslotType
