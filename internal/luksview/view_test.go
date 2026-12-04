@@ -410,7 +410,7 @@ func (s *viewSuite) TestIsReencryptionInProgressFalse(c *C) {
 	inprogress = view.IsReencryptionInProgress()
 	c.Check(inprogress, Equals, false)
 
-	// Test with value "online-reencrypt-v1"
+	// Test with value "xonline-reencrypt-v1"
 	testHeaderLocal = mockHeaderSource(luks2.HeaderInfo{
 		Metadata: luks2.Metadata{
 			Config: luks2.Config{
