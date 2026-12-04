@@ -23,8 +23,10 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/snapcore/secboot/internal/luks2"
+	"github.com/snapcore/secboot/log"
 )
 
 type namedTokenData struct {
@@ -98,6 +100,8 @@ func (v *View) Reread() error {
 	for id, token := range hdr.Metadata.Tokens {
 		named, ok := token.(NamedToken)
 		if !ok {
+			log.Warningf("LUKS header has unsupported token (type %q, keyslots: %v)",
+				token.Type(), token.Keyslots())
 			continue
 		}
 
@@ -200,4 +204,94 @@ func (v *View) UsedKeyslots() (slots []int) {
 	}
 	sort.Ints(slots)
 	return slots
+}
+
+// checkNamedTokensMappingWithKeyslots checks the 1:1 mapping between named tokens and keyslots:
+//   - each named token must have exactly 1 keyslot
+//   - keyslots of named tokens must be all different
+//   - there must be exactly as many keyslots as named tokens
+//     (which implies that alls keyslots are assigned to a named token)
+func (v *View) checkNamedTokensMappingWithKeyslots() error {
+	if len(v.UsedKeyslots()) != len(v.namedTokens) {
+		return fmt.Errorf("the number of keyslots (%v) differs from the number of named tokens (%v)",
+			len(v.UsedKeyslots()), len(v.namedTokens))
+	}
+
+	tokenNamesByKeyslotId := map[int]string{}
+
+	for name, token := range v.namedTokens {
+		keyslots := token.token.Keyslots()
+		if len(keyslots) != 1 {
+			return fmt.Errorf("token %q has %v keyslots", name, len(keyslots))
+		}
+		existing, ok := tokenNamesByKeyslotId[keyslots[0]]
+		if ok {
+			return fmt.Errorf("token %q has keyslot %v already used by %q", name, keyslots[0], existing)
+		}
+		tokenNamesByKeyslotId[keyslots[0]] = name
+	}
+	return nil
+}
+
+// TokenNamesSortedByKeyslotId returns the token names sorted
+// by their keyslot identifier (in ascending order).
+//
+// It also checks that the mapping between named tokens and keyslots is 1:1.
+//
+// The need to sort by keyslot id comes from the underlying cryptsetup program
+// that walks through all keyslots from 0 to 31 and for each active keyslot found,
+// it reads the related passphrase from its stdin.
+// See https://gitlab.com/cryptsetup/cryptsetup/-/blob/main/src/utils_reencrypt.c
+// function reencrypt_unlock_keyslots.
+func (v *View) TokenNamesSortedByKeyslotId() ([]string, error) {
+	tokenNamesByKeyslotId := map[int]string{}
+	var keyslotIdentifiers []int
+
+	if err := v.checkNamedTokensMappingWithKeyslots(); err != nil {
+		return nil, err
+	}
+
+	for name, token := range v.namedTokens {
+		keyslot := token.token.Keyslots()[0] // unicity checked above
+		tokenNamesByKeyslotId[keyslot] = name
+		keyslotIdentifiers = append(keyslotIdentifiers, keyslot)
+	}
+
+	sort.Ints(keyslotIdentifiers)
+
+	sortedTokenNames := []string{}
+
+	for _, v := range keyslotIdentifiers {
+		sortedTokenNames = append(sortedTokenNames, tokenNamesByKeyslotId[v])
+	}
+
+	return sortedTokenNames, nil
+}
+
+// ReencryptionStatus tells if reencryption is in progress on the related
+// LUKS container.
+//
+// Reencryption is considered in progress if the LUKS2 JSON meta-data contains:
+//
+//	"config": { "requirements": { "mandatory": [ PATTERN ] } }
+//
+// where PATTERN is:
+// - "online-reencrypt" or
+// - starting with "online-reencrypt-v"
+func (v *View) IsReencryptionInProgress() bool {
+	if v.hdr.Metadata.Config.Requirements == nil {
+		return false
+	}
+	// Look if at least 1 requirement indicates reencryption
+	for _, value := range v.hdr.Metadata.Config.Requirements.Mandatory {
+		switch {
+		case string(value) == "online-reencrypt":
+			return true
+		case strings.Index(value, "online-reencrypt-v") == 0:
+			return true
+		default:
+			continue
+		}
+	}
+	return false
 }
