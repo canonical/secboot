@@ -29,6 +29,7 @@ import (
 
 // Export constants for testing
 const (
+	AMDTSMEEnabledParamKey                     = amdTSMEEnabledParamKey
 	GrubChainloaderUsesShimProtocol            = grubChainloaderUsesShimProtocol
 	KernelConfigPCR                            = kernelConfigPCR
 	KernelCommandlineParamKey                  = kernelCommandlineParamKey
