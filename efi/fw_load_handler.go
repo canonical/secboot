@@ -387,6 +387,33 @@ func boolParamOrFalse(loadParams loadParams, key loadParamsKey) bool {
 	return val.(bool)
 }
 
+func (h *fwLoadHandler) measureAMDTSMEConfigEvent(ctx pcrBranchContext, event *tcglog.Event, seen *bool) (bool, error) {
+	if !internal_efi.IsAMDTSMEConfigEvent(event) {
+		return false, nil
+	}
+
+	value, ok := ctx.Params()[amdTSMEEnabledParamKey]
+	if !ok {
+		return true, errors.New("encountered AMD TSME configuration event without expected platform configuration")
+	}
+	if *seen {
+		return true, errors.New("encountered duplicate AMD TSME configuration event")
+	}
+
+	expectedData := internal_efi.AMDTSMEConfigEventData(value.(bool))
+	if !bytes.Equal(event.Data.Bytes(), expectedData) {
+		return true, fmt.Errorf("AMD TSME configuration event data does not match expected TSME status (expected %#x, got %#x)", expectedData, event.Data.Bytes())
+	}
+	expectedDigest := tcglog.ComputeEventDigest(ctx.PCRAlg().GetHash(), expectedData)
+	if !bytes.Equal(event.Digests[ctx.PCRAlg()], expectedDigest) {
+		return true, errors.New("invalid digest for AMD TSME configuration event")
+	}
+
+	ctx.ExtendPCR(event.PCRIndex, expectedDigest)
+	*seen = true
+	return true, nil
+}
+
 func (h *fwLoadHandler) measurePlatformFirmware(ctx pcrBranchContext) error {
 	donePcrReset := false
 
@@ -423,18 +450,56 @@ func (h *fwLoadHandler) measurePlatformFirmware(ctx pcrBranchContext) error {
 }
 
 func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext) error {
+	var (
+		seenSeparator     bool
+		seenAMDTSMEConfig bool
+	)
+
 	for _, event := range h.log.Events {
+		// AMD firmware may extend the TSME configuration event into PCR2 after
+		// the separator but before authorizing or launching the initial OS
+		// loader. Retain that event, but do not copy any PCR2 measurements made
+		// once OS image processing has begun.
+		if seenSeparator &&
+			((event.PCRIndex == internal_efi.SecureBootPolicyPCR &&
+				event.EventType == tcglog.EventTypeEFIVariableAuthority) ||
+				(event.PCRIndex == internal_efi.BootManagerCodePCR &&
+					event.EventType == tcglog.EventTypeEFIBootServicesApplication)) {
+			return nil
+		}
+
 		if event.PCRIndex != internal_efi.DriversAndAppsPCR {
 			continue
 		}
 
-		if event.EventType == tcglog.EventTypeSeparator {
-			return h.measureSeparator(ctx, internal_efi.DriversAndAppsPCR, event)
+		if handled, err := h.measureAMDTSMEConfigEvent(ctx, event, &seenAMDTSMEConfig); handled {
+			if err != nil {
+				return err
+			}
+			continue
 		}
-		ctx.ExtendPCR(internal_efi.DriversAndAppsPCR, event.Digests[ctx.PCRAlg()])
+
+		if !seenSeparator {
+			if event.EventType == tcglog.EventTypeSeparator {
+				if err := h.measureSeparator(ctx, internal_efi.DriversAndAppsPCR, event); err != nil {
+					return err
+				}
+				seenSeparator = true
+				continue
+			}
+			ctx.ExtendPCR(internal_efi.DriversAndAppsPCR, event.Digests[ctx.PCRAlg()])
+			continue
+		}
+
+		return fmt.Errorf(
+			"unexpected post-separator event type %v found in PCR %d",
+			event.EventType, internal_efi.DriversAndAppsPCR)
 	}
 
-	return errors.New("missing separator in log")
+	if !seenSeparator {
+		return errors.New("missing separator in log")
+	}
+	return errors.New("reached end of log before encountering initial OS authorization or launch")
 }
 
 func (h *fwLoadHandler) measureBootManagerCodePreOS(ctx pcrBranchContext) error {
