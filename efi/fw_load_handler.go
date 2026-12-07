@@ -157,12 +157,22 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 	// enabled. A firmware debugger permits an adversary with local access to control
 	// firmware execution, bypassing any protections offered by measuredboot or verified
 	// boot, and the presence of one should prevent FDE from being enabled.
+	var (
+		measuredAMDTSMEConfig bool
+	)
 	for len(events) > 0 {
 		e := events[0]
 		events = events[1:]
 
 		if e.PCRIndex != internal_efi.SecureBootPolicyPCR {
 			// we don't care about this event.
+			continue
+		}
+
+		if handled, err := h.measureAMDTSMEConfigEvent(ctx, e, &measuredAMDTSMEConfig); handled {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 
@@ -259,9 +269,22 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 	foundOsPresent := false              // true when we enounter the first EV_SEPARATOR in PCRs 0-6.
 	measuredSecureBootSeparator := false // true when we encounter the EV_SEPARATOR in PCR7.
 	measuredPreOSVerification := false   // true when we encounter a EV_EFI_VARIABLE_AUTHORITY event.
+	remainingSecureBootConfigEvents := 4 // PK, KEK, db and dbx (SecureBoot was consumed above).
 	for len(events) > 0 {
 		e := events[0]
 		events = events[1:]
+
+		if e.PCRIndex == internal_efi.SecureBootPolicyPCR {
+			if internal_efi.IsAMDTSMEConfigEvent(e) && remainingSecureBootConfigEvents > 0 {
+				return errors.New("unexpected AMD TSME configuration event whilst measuring secure boot configuration")
+			}
+			if handled, err := h.measureAMDTSMEConfigEvent(ctx, e, &measuredAMDTSMEConfig); handled {
+				if err != nil {
+					return err
+				}
+				continue
+			}
+		}
 
 		switch {
 		case e.PCRIndex < internal_efi.SecureBootPolicyPCR && e.EventType == tcglog.EventTypeSeparator:
@@ -295,6 +318,9 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 			// once we've encountered the first EV_EFI_VARIABLE_AUTHORITY event and
 			// we'll likely generate an invalid profile if we do. The preinstall
 			// checks will catch this.
+			if remainingSecureBootConfigEvents > 0 {
+				remainingSecureBootConfigEvents--
+			}
 		case e.PCRIndex == internal_efi.SecureBootPolicyPCR && e.EventType == tcglog.EventTypeEFIAction &&
 			(bytes.Equal(e.Data.Bytes(), []byte(dmaProtectionDisabled)) || bytes.Equal(e.Data.Bytes(), []byte(dmaProtectionDisabledNul))) &&
 			allowInsufficientDMAProtection:
@@ -361,6 +387,13 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 		events = events[1:]
 
 		if e.PCRIndex != internal_efi.SecureBootPolicyPCR {
+			continue
+		}
+
+		if handled, err := h.measureAMDTSMEConfigEvent(ctx, e, &measuredAMDTSMEConfig); handled {
+			if err != nil {
+				return err
+			}
 			continue
 		}
 
