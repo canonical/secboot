@@ -98,6 +98,16 @@ func NewResolvedPCRProfileFromCurrentValues(c *C, tpm *tpm2.TPMContext, alg tpm2
 // Platform TPM Profile specification.
 const NumPCRs = 24
 
+// AllPCRs returns a new slice containing the indices of all [NumPCRs] PCRs, suitable for
+// use as the selection of a PCR bank.
+func AllPCRs() []int {
+	pcrs := make([]int, NumPCRs)
+	for i := range pcrs {
+		pcrs[i] = i
+	}
+	return pcrs
+}
+
 // AllocatePCRBanks configures the PCR allocation of the supplied TPM so that exactly the
 // specified banks are enabled with all [NumPCRs] PCRs selected, and every other bank is
 // disabled. The TPM must be a simulator, as this uses the platform hierarchy. The new
@@ -109,10 +119,7 @@ func AllocatePCRBanks(tpm *tpm2.TPMContext, banks ...tpm2.HashAlgorithmId) error
 		return fmt.Errorf("cannot obtain current PCR allocation: %w", err)
 	}
 
-	pcrs := make([]int, NumPCRs)
-	for i := range pcrs {
-		pcrs[i] = i
-	}
+	pcrs := AllPCRs()
 
 	// This function relies on TPM2_PCR_Allocate which is normally only ever
 	// called by platform firmware to enable / disable banks of PCRs based on

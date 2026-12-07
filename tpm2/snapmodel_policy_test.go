@@ -440,10 +440,7 @@ func (s *snapModelMeasureSuite) testMeasureSnapModelToTPMTest(c *C, data *testMe
 	pcrSelection, err := s.TPM().GetCapabilityPCRs()
 	c.Assert(err, IsNil)
 
-	var pcrs []int
-	for i := 0; i < 24; i++ {
-		pcrs = append(pcrs, i)
-	}
+	pcrs := tpm2test.AllPCRs()
 	var readPcrSelection tpm2.PCRSelectionList
 	for _, s := range pcrSelection {
 		readPcrSelection = append(readPcrSelection, tpm2.PCRSelection{Hash: s.Hash, Select: pcrs})
@@ -576,10 +573,7 @@ func (s *snapModelMeasureSuite) testMeasureSnapSystemEpochToTPM(c *C, pcrIndex i
 	pcrSelection, err := s.TPM().GetCapabilityPCRs()
 	c.Assert(err, IsNil)
 
-	var pcrs []int
-	for i := 0; i < 24; i++ {
-		pcrs = append(pcrs, i)
-	}
+	pcrs := tpm2test.AllPCRs()
 	var readPcrSelection tpm2.PCRSelectionList
 	for _, s := range pcrSelection {
 		readPcrSelection = append(readPcrSelection, tpm2.PCRSelection{Hash: s.Hash, Select: pcrs})
