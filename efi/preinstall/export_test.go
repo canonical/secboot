@@ -116,6 +116,7 @@ var (
 	RestrictedTPMLocalitiesIntel                          = restrictedTPMLocalitiesIntel
 	RunPPIAction                                          = runPPIAction
 	UnwrapCompoundError                                   = unwrapCompoundError
+	CheckDriversAndAppsMeasurementsWithConfig             = checkDriversAndAppsMeasurementsWithConfig
 	DetectAMDPreOSMeasurementConfig                       = detectAMDPreOSMeasurementConfig
 )
 
