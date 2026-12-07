@@ -33,6 +33,7 @@ import (
 	internal_efi "github.com/snapcore/secboot/internal/efi"
 	"github.com/snapcore/secboot/internal/efitest"
 	"github.com/snapcore/secboot/internal/testutil"
+	"github.com/snapcore/secboot/internal/tpm2test"
 	. "gopkg.in/check.v1"
 )
 
@@ -141,64 +142,7 @@ func (m *tcglogReplayMixin) resetTPMAndReplayLog(c *C, log *tcglog.Log, algs ...
 }
 
 func (m *tcglogReplayMixin) allocatePCRBanks(c *C, banks ...tpm2.HashAlgorithmId) {
-	current, err := m.impl.Tpm().GetCapabilityPCRs()
-	c.Assert(err, IsNil)
-
-	pcrs := []int{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23}
-
-	// This function relies on TPM2_PCR_Allocate which is normally only ever
-	// called by platform firmware to enable / disable banks of PCRs based on
-	// firmware configuration. It's not a command that TPM users generally ever
-	// call (unless you're a firmware engineer), and the behaviour of it is a
-	// little bit quirky.
-
-	// First of all, iterate over the returned PCR selections, making sure that the
-	// banks we want are enabled and that the banks we don't want are disabled.
-	for i, selection := range current {
-		enable := false
-		for _, bank := range banks {
-			if selection.Hash == bank {
-				enable = true // A bank we want to enable already appears in the TPML_PCR_SELECTION
-				break
-			}
-		}
-		switch enable {
-		case true:
-			// Enable this bank by enabling the full PCR selection
-			current[i].Select = pcrs
-		case false:
-			// Disable this bank by clearing the PCR selection.
-			// Removing the entire TPMS_PCR_SELECTION doesn't seem to work properly,
-			// but clearing the selection does which is a little unexpected.
-			current[i].Select = nil
-		}
-	}
-
-	// It's possible that not all of the banks we want to enable were returned by the
-	// GetCapabilityPCRs() call. We might need to enable these PCR banks by appending
-	// extra TPMS_PCR_SELECTION structures.
-	for _, bank := range banks {
-		found := false
-		for _, selection := range current {
-			if selection.Hash == bank {
-				// We enabled this one earlier
-				found = true
-				break
-			}
-		}
-		if found {
-			continue
-		}
-		// We haven't enabled this bank yet, so append a new TPMS_PCR_SELECTION
-		// for it.
-		current = append(current, tpm2.PCRSelection{Hash: bank, Select: pcrs})
-	}
-
-	// Set the PCR allocation
-	success, _, _, _, err := m.impl.Tpm().PCRAllocate(m.impl.Tpm().PlatformHandleContext(), current, nil)
-	c.Assert(err, IsNil)
-	c.Assert(success, testutil.IsTrue)
-
+	c.Assert(tpm2test.AllocatePCRBanks(m.impl.Tpm(), banks...), IsNil)
 	m.impl.ResetTPMSimulator(c) // This is needed for the changes to take effect. This does call TPM2_Startup.
 }
 

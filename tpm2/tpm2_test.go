@@ -35,6 +35,7 @@ import (
 	. "gopkg.in/check.v1"
 
 	"github.com/snapcore/secboot/internal/testutil"
+	"github.com/snapcore/secboot/internal/tpm2test"
 	. "github.com/snapcore/secboot/tpm2"
 )
 
@@ -80,32 +81,17 @@ func enableSHA1PCRBank() error {
 		return fmt.Errorf("cannot obtain current PCR allocation: %w", err)
 	}
 
-	var pcrs []int
-	for i := 0; i < 24; i++ {
-		pcrs = append(pcrs, i)
-	}
-
-	// Enable the full selection for the SHA-1 bank and leave the other banks as they are. A bank
-	// is already listed by GetCapabilityPCRs even when it has an empty selection.
-	var allocation tpm2.PCRSelectionList
-	found := false
+	// AllocatePCRBanks disables banks that are not listed, so list the banks that are already
+	// enabled in addition to SHA-1. A bank is already returned by GetCapabilityPCRs even when
+	// it has an empty selection.
+	banks := []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA1}
 	for _, s := range current {
-		if s.Hash == tpm2.HashAlgorithmSHA1 {
-			s.Select = pcrs
-			found = true
+		if s.Hash != tpm2.HashAlgorithmSHA1 && len(s.Select) > 0 {
+			banks = append(banks, s.Hash)
 		}
-		allocation = append(allocation, s)
 	}
-	if !found {
-		allocation = append(allocation, tpm2.PCRSelection{Hash: tpm2.HashAlgorithmSHA1, Select: pcrs})
-	}
-
-	success, _, _, _, err := tpm.PCRAllocate(tpm.PlatformHandleContext(), allocation, nil)
-	if err != nil {
-		return fmt.Errorf("cannot allocate PCR banks: %w", err)
-	}
-	if !success {
-		return errors.New("cannot allocate PCR banks for an unknown reason")
+	if err := tpm2test.AllocatePCRBanks(tpm, banks...); err != nil {
+		return err
 	}
 
 	// The new allocation only takes effect after the next TPM reset.
