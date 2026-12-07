@@ -79,6 +79,7 @@ const (
 )
 
 var (
+	CheckHostSecurityAndAMDPreOSMeasurements              = checkHostSecurityAndAMDPreOSMeasurements
 	CalculateIntelMEFamily                                = calculateIntelMEFamily
 	CheckBootManagerCodeMeasurements                      = checkBootManagerCodeMeasurements
 	CheckHostSecurityAMDPSP                               = checkHostSecurityAMDPSP
