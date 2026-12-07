@@ -31,6 +31,7 @@ import (
 )
 
 type (
+	AMDPreOSMeasurementConfig   = amdPreOSMeasurementConfig
 	AuthorityTrustFlags         = authorityTrustFlags
 	AuthorityTrustData          = authorityTrustData
 	AuthorityTrustDataSet       = authorityTrustDataSet
@@ -173,6 +174,10 @@ func MakePCRResults(mandatory bool, initialVal, logVal, pcrVal tpm2.Digest, err 
 		pcrValue:     pcrVal,
 		err:          err,
 	}
+}
+
+func SetAMDPreOSMeasurementConfigForTest(result *CheckResult, config *AMDPreOSMeasurementConfig) {
+	result.amdPreOSMeasurementConfig = config
 }
 
 func NewPCRBankResults(alg tpm2.HashAlgorithmId, sl uint8, pcrs [8]PcrResults) *pcrBankResults {
