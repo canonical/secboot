@@ -362,6 +362,10 @@ type secureBootPolicyResult struct {
 //
 // If the end of the log is reached without encountering the launch of the initial boot loader, an error is returned.
 func checkSecureBootPolicyMeasurementsAndObtainAuthorities(ctx context.Context, env internal_efi.HostEnvironment, log *tcglog.Log, pcrAlg tpm2.HashAlgorithmId, iblImage secboot_efi.Image, permitDMAProtectionDisabledEvent bool) (result *secureBootPolicyResult, err error) {
+	return checkSecureBootPolicyMeasurementsAndObtainAuthoritiesWithConfig(ctx, env, log, pcrAlg, iblImage, permitDMAProtectionDisabledEvent, nil)
+}
+
+func checkSecureBootPolicyMeasurementsAndObtainAuthoritiesWithConfig(ctx context.Context, env internal_efi.HostEnvironment, log *tcglog.Log, pcrAlg tpm2.HashAlgorithmId, iblImage secboot_efi.Image, permitDMAProtectionDisabledEvent bool, amdConfig *amdPreOSMeasurementConfig) (result *secureBootPolicyResult, err error) {
 	if iblImage == nil {
 		return nil, errors.New("must supply the initial boot loader image")
 	}
@@ -432,6 +436,7 @@ func checkSecureBootPolicyMeasurementsAndObtainAuthorities(ctx context.Context, 
 		db                 efi.SignatureDatabase // The authorized signature database from the TCG log.
 		measuredSignatures tpm2.DigestList       // The verification event digests measured by the firmware
 		seenIBLLoadEvent   bool                  // Whether we've seen the launch event for the OS initial boot loader
+		seenAMDTSMEConfig  bool                  // Whether we've seen AMD's TSME status measurement
 	)
 
 	phaseTracker := newTcgLogPhaseTracker()
@@ -440,6 +445,17 @@ NextEvent:
 		phase, err := phaseTracker.processEvent(ev)
 		if err != nil {
 			return nil, err
+		}
+		if ev.PCRIndex == internal_efi.SecureBootPolicyPCR {
+			if internal_efi.IsAMDTSMEConfigEvent(ev) && phase == tcglogPhaseMeasuringSecureBootConfig && len(configs) > 0 {
+				return nil, errors.New("unexpected AMD TSME configuration event whilst measuring secure boot configuration")
+			}
+			if handled, err := checkAMDTSMEConfigEvent(ev, pcrAlg, amdConfig, &seenAMDTSMEConfig); handled {
+				if err != nil {
+					return nil, err
+				}
+				continue NextEvent
+			}
 		}
 
 		switch phase {
