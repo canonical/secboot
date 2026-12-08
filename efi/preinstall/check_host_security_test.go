@@ -229,6 +229,34 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecurityAMDGoodMeasured(c *C) {
 	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
 }
 
+func (s *hostSecurityAMD64Suite) TestCheckHostSecurityAMDMeasuredNoIOMMU(c *C) {
+	// A recoverable finding must not discard the firmware integrity result,
+	// so that a caller that accepts the finding still locks to PCR0.
+	pspAttrs := map[string][]byte{
+		"boot_integrity": []byte(`0
+`),
+		"debug_lock_on": []byte(`1
+`),
+		"fused_part": []byte(`1
+`),
+	}
+	devices := []internal_efi.SysfsDevice{
+		efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:08.1/0000:c1:00.2", map[string]string{"DRIVER": "ccp"}, "pci", pspAttrs, nil),
+	}
+	env := efitest.NewMockHostEnvironmentWithOpts(
+		efitest.WithSysfsDevices(devices...),
+		efitest.WithAMD64Environment("AuthenticAMD", 0x1a, nil, 0, nil),
+	)
+	log := efitest.NewLog(c, &efitest.LogOptions{})
+
+	integrity, err := CheckHostSecurity(env, log)
+	c.Check(err, ErrorMatches, `no kernel IOMMU support was detected`)
+	var tmpl CompoundError
+	c.Assert(err, Implements, &tmpl)
+	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrNoKernelIOMMU})
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
+}
+
 func (s *hostSecurityAMD64Suite) TestCheckHostSecurityErrUnrecognizedCpuVendor(c *C) {
 	env := efitest.NewMockHostEnvironmentWithOpts(
 		efitest.WithAMD64Environment("GenuineInte", 0x6, nil, 0, nil),
@@ -260,8 +288,9 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecurityIntelErrMEI(c *C) {
 		efitest.WithAMD64Environment("GenuineIntel", 0x6, nil, 0, nil),
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{})
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `encountered an error when checking Intel BootGuard configuration: no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityNone)
 
 	// Check that there is a NoHardwareRootOfTrustError
 	// While with go1.23 errors.As() can unwrap automatically, with go1.18 we need to unwrap manually.
@@ -290,8 +319,9 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecurityAMDErrPSP(c *C) {
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `encountered an error when checking the AMD PSP configuration: no hardware root-of-trust properly configured: PSP security reporting not available`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityNone)
 
 	// Check that there is a NoHardwareRootOfTrustError
 	// While with go1.23 errors.As() can unwrap automatically, with go1.18 we need to unwrap manually.
@@ -329,8 +359,9 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecuritySecureBootPolicyFirmwareDe
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{FirmwareDebugger: true})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `the platform firmware contains a debugging endpoint enabled`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityVerified)
 	var tmpl CompoundError
 	c.Assert(err, Implements, &tmpl)
 	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrUEFIDebuggingEnabled})
@@ -355,8 +386,9 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecurityNoIOMMU(c *C) {
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `no kernel IOMMU support was detected`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityVerified)
 	var tmpl CompoundError
 	c.Assert(err, Implements, &tmpl)
 	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrNoKernelIOMMU})
@@ -381,7 +413,8 @@ func (s *hostSecurityAMD64Suite) TestCheckHostSecuritySecureBootPolicyFirmwareDe
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{FirmwareDebugger: true})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityVerified)
 	c.Check(err, ErrorMatches, `2 errors detected:
 - the platform firmware contains a debugging endpoint enabled
 - no kernel IOMMU support was detected
@@ -603,8 +636,9 @@ func (s *hostSecurityARM64Suite) TestCheckHostSecurityUEFIDebuggerFinding(c *C) 
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{FirmwareDebugger: true})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `the platform firmware contains a debugging endpoint enabled`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
 	var tmpl CompoundError
 	c.Assert(err, Implements, &tmpl)
 	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrUEFIDebuggingEnabled})
@@ -617,8 +651,9 @@ func (s *hostSecurityARM64Suite) TestCheckHostSecurityInsufficientDMAProtection(
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{DMAProtection: efitest.DMAProtectionDisabled})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `the platform firmware indicates that DMA protections are insufficient`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
 	var tmpl CompoundError
 	c.Assert(err, Implements, &tmpl)
 	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrInsufficientDMAProtection})
@@ -631,8 +666,9 @@ func (s *hostSecurityARM64Suite) TestCheckHostSecurityNoIOMMU(c *C) {
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
 	c.Check(err, ErrorMatches, `no kernel IOMMU support was detected`)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
 	var tmpl CompoundError
 	c.Assert(err, Implements, &tmpl)
 	c.Check(err.(CompoundError).Unwrap(), DeepEquals, []error{ErrNoKernelIOMMU})
@@ -645,7 +681,8 @@ func (s *hostSecurityARM64Suite) TestCheckHostSecurityMultipleRecoverableErrors(
 	)
 	log := efitest.NewLog(c, &efitest.LogOptions{FirmwareDebugger: true})
 
-	_, err := CheckHostSecurity(env, log)
+	integrity, err := CheckHostSecurity(env, log)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
 	c.Check(err, ErrorMatches, `2 errors detected:
 - the platform firmware contains a debugging endpoint enabled
 - no kernel IOMMU support was detected

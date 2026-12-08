@@ -287,15 +287,13 @@ func runChecksPlatformHostFixtures() []runChecksHostFixture {
 			arch:                    "arm64",
 		},
 		{
-			// RequireLockToPlatformFirmware is not expected here: the missing
-			// kernel IOMMU finding causes checkHostSecurity to discard the
-			// measured firmware integrity result.
 			name:                    "example-arm64-optee-ftpm-no-kernel-iommu",
 			capabilities:            runChecksHostCapabilityNotVirtualMachine | runChecksHostCapabilityNoKernelIOMMU | runChecksHostCapabilityFirmwareTPM,
 			environment:             efitest.WithARM64Environment(exampleARM64CPUManufacturer, exampleARM64CPUVersion),
 			virtualizationMode:      internal_efi.VirtModeNone,
 			virtualizationDetection: internal_efi.DetectVirtModeAll,
 			sysfsDevices:            arm64Devices("optee-ftpm", false),
+			additionalExpectedFlags: RequireLockToPlatformFirmware,
 			arch:                    "arm64",
 		},
 	}

@@ -390,10 +390,7 @@ func (s *runChecksContextSuite) TestRunGoodPermitInsufficientDMAProtectionFromIn
 			actions:                   []actionAndArgs{{action: ActionNone}},
 			expectedPcrAlg:            tpm2.HashAlgorithmSHA256,
 			expectedUsedSecureBootCAs: []*X509CertificateID{NewX509CertificateID(testutil.ParseCertificate(c, msUefiCACert))},
-			// The insufficient DMA protection finding causes checkHostSecurity to
-			// discard the measured firmware integrity result, so
-			// RequireLockToPlatformFirmware is not expected.
-			expectedFlags: NoPlatformConfigProfileSupport | NoDriversAndAppsConfigProfileSupport | NoBootManagerConfigProfileSupport | fixture.additionalExpectedFlags&^RequireLockToPlatformFirmware,
+			expectedFlags:             NoPlatformConfigProfileSupport | NoDriversAndAppsConfigProfileSupport | NoBootManagerConfigProfileSupport | fixture.additionalExpectedFlags,
 			expectedAcceptedErrors: map[ErrorKind]json.RawMessage{
 				ErrorKindInsufficientDMAProtection: nil,
 				ErrorKindNoKernelIOMMU:             nil,
@@ -456,10 +453,7 @@ func (s *runChecksContextSuite) TestRunGoodActionProceedPermitInsufficientDMAPro
 			},
 			expectedPcrAlg:            tpm2.HashAlgorithmSHA256,
 			expectedUsedSecureBootCAs: []*X509CertificateID{NewX509CertificateID(testutil.ParseCertificate(c, msUefiCACert))},
-			// The insufficient DMA protection finding causes checkHostSecurity to
-			// discard the measured firmware integrity result, so
-			// RequireLockToPlatformFirmware is not expected.
-			expectedFlags: NoPlatformConfigProfileSupport | NoDriversAndAppsConfigProfileSupport | NoBootManagerConfigProfileSupport | fixture.additionalExpectedFlags&^RequireLockToPlatformFirmware,
+			expectedFlags:             NoPlatformConfigProfileSupport | NoDriversAndAppsConfigProfileSupport | NoBootManagerConfigProfileSupport | fixture.additionalExpectedFlags,
 			expectedAcceptedErrors: map[ErrorKind]json.RawMessage{
 				ErrorKindInsufficientDMAProtection: nil,
 				ErrorKindNoKernelIOMMU:             nil,

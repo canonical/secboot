@@ -160,8 +160,11 @@ Loop:
 
 // checkHostSecurity is the main entry point for verifying that the host security
 // is sufficient. Errors that can't be resolved or which should prevent further checks from running
-// are returned immediately and without any wrapping. Errors that can be resolved and which shouldn't
-// prevent further checks from running are returned wrapped in [joinError].
+// are returned immediately and without any wrapping, together with platformFirmwareIntegrityNone.
+// Errors that can be resolved and which shouldn't prevent further checks from running are returned
+// wrapped in [joinError], together with the platform firmware integrity that the platform-specific
+// checks established. The caller may accept some of these errors, and must then still honor the
+// returned integrity (eg, by requiring that PCR0 is included in the PCR profile).
 func checkHostSecurity(env internal_efi.HostEnvironment, log *tcglog.Log) (platformFirmwareIntegrityConfig, error) {
 	switch runtimeGOARCH {
 	case "amd64":
@@ -237,7 +240,7 @@ func checkHostSecurityAMD64(env internal_efi.HostEnvironment, log *tcglog.Log) (
 	}
 	errs = append(errs, commonErrs...)
 	if len(errs) > 0 {
-		return platformFirmwareIntegrityNone, joinErrors(errs...)
+		return integrity, joinErrors(errs...)
 	}
 
 	return integrity, nil
@@ -316,7 +319,7 @@ func checkHostSecurityARM64(env internal_efi.HostEnvironment, log *tcglog.Log) (
 		return platformFirmwareIntegrityNone, err
 	}
 	if len(errs) > 0 {
-		return platformFirmwareIntegrityNone, joinErrors(errs...)
+		return integrity, joinErrors(errs...)
 	}
 
 	return integrity, nil
