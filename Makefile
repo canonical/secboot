@@ -1,48 +1,88 @@
 help:
 	# Usage:
-	# make build                  Build companion tools
+	# make build                  Build companion tools (cmd/)
+	# make list-packages          List Go packages (excluding cmd and tools)
 	# make check                  Run all tests
-	# make check-efi-preinstall   Run tests of package efi/preinstall
-	# make check-efi              Run tests of package efi
-	# make list-packages          List Go packages
+	# make check PACKAGE="..." TEST="..."
+	#                             Run tests of a specific package.
+	#                             If TEST is given, it is passed to -check.f.
+	#                             Otherwise, all tests of the package are executed.
+	# Examples:
+	#     make check
+	#     make check PACKAGE=.   # same as PACKAGE=secboot
+	#     make check PACKAGE=internal/luksview TEST=TestViewToken
 
-
-.PHONY: build check check-tpm2-simulator FORCE
-FORCE:
-
-# Build command line programs
-build:
-	go build -o test_efi_fde_compat cmd/test_efi_fde_compat/main.go
-	go build -o run_argon2 cmd/run_argon2/main.go
 
 # Disable optimization and inlining (to facilitate step-by-step debugging)
 GCFLAGS = -gcflags "-N -l"
 
-check-tpm2-simulator:
-	@echo "Checking installed snap: tpm2-simulator-chrisccoulson"
-	@snap list tpm2-simulator-chrisccoulson > /dev/null
+# Enable testBinary in order to allow execution of code that should not be released in production
+LDFLAGS = -ldflags "-X github.com/snapcore/secboot/internal/testenv.testBinary=enabled"
 
-check: check-tpm2-simulator
-	./run-tests --with-mssim
+ifeq ($(V),1)
+  Q =
+else
+  Q = @
+endif
 
-check-efi-preinstall.bin: FORCE
-	go test -cover -c -o $@ $(GCFLAGS) ./efi/preinstall -v -ldflags '-X github.com/snapcore/secboot/internal/testenv.testBinary=enabled' -race -p 1
+# Check all vs a single package
+ifeq ($(PACKAGE),)
+check: check-all
+else
+# Default values for most packages
+_PACKAGEDIR = $(PACKAGE)
+_PACKAGEEXE = pkg.test
+check: check-package
+endif
 
-check-efi-preinstall: check-efi-preinstall.bin check-tpm2-simulator
-	USE_MSSIM=1 ./$< -test.coverprofile=coverage.out -check.v
-	# You may now view the coverage report by executing:
-	#     go tool cover -func=coverage.out
-	# or: go tool cover -html=coverage.out
+# Specific tuning for package secboot
+ifeq ($(PACKAGE),secboot)
+_PACKAGEDIR = .
+_PACKAGEEXE = secboot.test
+else ifeq ($(PACKAGE),.)
+_PACKAGEEXE = secboot.test
+endif
 
-check-efi.bin: FORCE
-	go test -cover -c -o $@ $(GCFLAGS) ./efi -v -ldflags '-X github.com/snapcore/secboot/internal/testenv.testBinary=enabled' -race -p 1
+# Add filtering if TEST is defined
+ifeq ($(TEST),)
+OPT_CHECKF = 
+else
+OPT_CHECKF = -check.f $(TEST)
+endif
 
-check-efi: check-efi.bin check-tpm2-simulator
-	@# cd to efi/. as testdata is expected in .
-	cd efi && ../$< -test.coverprofile=coverage.out -check.v
+.PHONY: build check check-all check-package check-tpm2-simulator fmt list-packages FORCE
+FORCE:
+
+# Build command line programs
+build: test_efi_fde_compat run_argon2 secboot-tool
+
+%: cmd/%/main.go FORCE
+	go build -o $@ $(GCFLAGS) ./cmd/$(@)
 
 fmt:
 	go fmt ./...
 
 list-packages:
-	go list ./...
+	go list ./... | sed -e "s;^github.com/snapcore/;;" -e "s;secboot/;;"
+
+check-tpm2-simulator:
+	$(Q)# Checking installed snap: tpm2-simulator-chrisccoulson
+	@snap list tpm2-simulator-chrisccoulson > /dev/null
+
+check-all:
+	./run-tests --with-mssim
+
+# Compile test binaries
+$(_PACKAGEDIR)/$(_PACKAGEEXE): FORCE
+	$(Q)go test -cover -c -o $@ $(GCFLAGS) ./$(@D) -v $(LDFLAGS) -race -p 1;
+
+# Test execution targets:
+# - Execution is done in the package directory, as 'testdata' is sought there.
+# - For simplicity, we set always set USE_MSSIM=1, but most packages do not
+#   need a TPM simulator.
+# - Some tests rely on the executable name (eg: 'secboot.test')
+check-package: $(_PACKAGEDIR)/$(_PACKAGEEXE)
+	$(Q)cd $(_PACKAGEDIR) && USE_MSSIM=1 ./$(_PACKAGEEXE) -test.coverprofile=coverage.out -check.v $(OPT_CHECKF)
+	# You may now view the coverage report by executing:"
+	#     go tool cover -func=$(_PACKAGEDIR)/coverage.out"
+	# or: go tool cover -html=$(_PACKAGEDIR)/coverage.out"
