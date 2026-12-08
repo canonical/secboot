@@ -1,10 +1,17 @@
 help:
 	# Usage:
 	# make build                  Build companion tools (cmd/)
-	# make check                  Run all tests
-	# make <pkg>                  Run tests of a specific package
-	#                             (eg: make secboot, make efi/preinstall)
 	# make list-packages          List Go packages (excluding cmd and tools)
+	# make check                  Run all tests
+	# make check PACKAGE="..." TEST="..."
+	#                             Run tests of a specific package.
+	#                             If TEST is given, it is passed to -check.f.
+	#                             Otherwise, all tests of the package are executed.
+	# Examples:
+	#     make check
+	#     make check PACKAGE=.   # same as PACKAGE=secboot
+	#     make check PACKAGE=internal/luksview TEST=TestViewToken
+
 
 # Disable optimization and inlining (to facilitate step-by-step debugging)
 GCFLAGS = -gcflags "-N -l"
@@ -12,14 +19,38 @@ GCFLAGS = -gcflags "-N -l"
 # Enable testBinary in order to allow execution of code that should not be released in production
 LDFLAGS = -ldflags "-X github.com/snapcore/secboot/internal/testenv.testBinary=enabled"
 
-# List of packages with unit tests (cmd and tools are excluded)
-# Packages are referred by their local path (eg: efi/preinstall)
-# "secboot" is the top level package and needs special handling as the package name 'secboot' differs from the path '.'.
-CHECK_PACKAGES = $(shell go list ./... | sed -e "s;^github.com/snapcore/;;" -e "s;secboot/;;" -e "s;^tools/.*;;" -e "s;^cmd/.*;;")
-CHECK_SUBPACKAGES = $(filter-out secboot, $(CHECK_PACKAGES))
-CHECK_LOCAL_SUBPACKAGES = $(CHECK_SUBPACKAGES:secboot/%=%)
+ifeq ($(V),1)
+  Q =
+else
+  Q = @
+endif
 
-.PHONY: build check check-tpm2-simulator fmt FORCE
+# Check all vs a single package
+ifeq ($(PACKAGE),)
+check: check-all
+else
+# Default values for most packages
+_PACKAGEDIR = $(PACKAGE)
+_PACKAGEEXE = pkg.test
+check: check-package
+endif
+
+# Specific tuning for package secboot
+ifeq ($(PACKAGE),secboot)
+_PACKAGEDIR = .
+_PACKAGEEXE = secboot.test
+else ifeq ($(PACKAGE),.)
+_PACKAGEEXE = secboot.test
+endif
+
+# Add filtering if TEST is defined
+ifeq ($(TEST),)
+OPT_CHECKF = 
+else
+OPT_CHECKF = -check.f $(TEST)
+endif
+
+.PHONY: build check check-all check-package check-tpm2-simulator fmt list-packages FORCE
 FORCE:
 
 # Build command line programs
@@ -28,36 +59,30 @@ build: test_efi_fde_compat run_argon2 secboot-tool
 %: cmd/%/main.go FORCE
 	go build -o $@ $(GCFLAGS) ./cmd/$(@)
 
-check-tpm2-simulator:
-	@echo "Checking installed snap: tpm2-simulator-chrisccoulson"
-	@snap list tpm2-simulator-chrisccoulson > /dev/null
-
-check: check-tpm2-simulator
-	./run-tests --with-mssim
-
-# Test targets:
-# - Execution is done in the package directory, as 'testdata' is sought there.
-# - Most packages do not need to be tested with a TPM simulator (USE_MSSIM=1),
-#   but a few do.
-# - Some tests rely on the executable name (eg: 'secboot.test')
-secboot.test: FORCE
-	go test -cover -c -o secboot.test $(GCFLAGS) . -v $(LDFLAGS) -race -p 1
-
-secboot: secboot.test check-tpm2-simulator
-	USE_MSSIM=1 ./$< -test.coverprofile=coverage.out -check.v
-	# You may now view the coverage report by executing:
-	#     go tool cover -func=./coverage.out
-	# or: go tool cover -html=./coverage.out
-
-$(CHECK_LOCAL_SUBPACKAGES): check-tpm2-simulator FORCE
-	go test -cover -c -o ./$@/$(@F).test $(GCFLAGS) ./$@ -v $(LDFLAGS) -race -p 1
-	cd $@ && USE_MSSIM=1 ./$(@F).test -test.coverprofile=coverage.out -check.v
-	# You may now view the coverage report by executing:
-	#     go tool cover -func=$@/coverage.out
-	# or: go tool cover -html=$@/coverage.out
-
 fmt:
 	go fmt ./...
 
 list-packages:
-	@for pkg in $(CHECK_PACKAGES); do echo $$pkg; done
+	go list ./... | sed -e "s;^github.com/snapcore/;;" -e "s;secboot/;;"
+
+check-tpm2-simulator:
+	$(Q)# Checking installed snap: tpm2-simulator-chrisccoulson
+	@snap list tpm2-simulator-chrisccoulson > /dev/null
+
+check-all:
+	./run-tests --with-mssim
+
+# Compile test binaries
+$(_PACKAGEDIR)/$(_PACKAGEEXE): FORCE
+	$(Q)go test -cover -c -o $@ $(GCFLAGS) ./$(@D) -v $(LDFLAGS) -race -p 1;
+
+# Test execution targets:
+# - Execution is done in the package directory, as 'testdata' is sought there.
+# - For simplicity, we set always set USE_MSSIM=1, but most packages do not
+#   need a TPM simulator.
+# - Some tests rely on the executable name (eg: 'secboot.test')
+check-package: $(_PACKAGEDIR)/$(_PACKAGEEXE)
+	$(Q)cd $(_PACKAGEDIR) && USE_MSSIM=1 ./$(_PACKAGEEXE) -test.coverprofile=coverage.out -check.v $(OPT_CHECKF)
+	# You may now view the coverage report by executing:"
+	#     go tool cover -func=$(_PACKAGEDIR)/coverage.out"
+	# or: go tool cover -html=$(_PACKAGEDIR)/coverage.out"
