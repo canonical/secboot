@@ -166,6 +166,48 @@ func (s *updateSuite) testRevokeOldPCRProtectionPolicies(c *C, params *ProtectKe
 	return err
 }
 
+func (s *updateSuite) TestUpdatePCRProtectionPolicyKeepsPendingRevocationTarget(c *C) {
+	params := &ProtectKeyParams{
+		PCRProfile:             tpm2test.NewPCRProfileFromCurrentValues(tpm2.HashAlgorithmSHA256, []int{7, 23}),
+		PCRPolicyCounterHandle: s.NextAvailableHandle(c, 0x01810000)}
+	k1, primaryKey, _, err := NewTPMProtectedKey(s.TPM(), params)
+	c.Assert(err, IsNil)
+
+	// k1 and k2 start out as the same key data. k2 is created by serializing
+	// k1 and reading it back, so it is a byte-identical copy, but it is not the
+	// same object. From here on, k1 stays frozen: we never operate on it, so it
+	// keeps the original PCR policy and sequence, like an old copy of the key
+	// data that has to be revoked. All the update and revoke calls below are made
+	// on k2 (via skd), so only k2's key data is modified. The PCR policy counter
+	// in the TPM is shared by both keys.
+	w := newMockKeyDataWriter()
+	c.Check(k1.WriteAtomic(w), IsNil)
+
+	k2, err := secboot.ReadKeyData(w.Reader())
+	c.Assert(err, IsNil)
+
+	skd, err := NewSealedKeyData(k2)
+	c.Assert(err, IsNil)
+
+	// Raise the policy sequence above the counter. The revocation that would
+	// normally follow is deliberately not performed, as if it had failed.
+	c.Check(skd.UpdatePCRProtectionPolicy(s.TPM(), primaryKey, params.PCRProfile, NewPCRPolicyVersion), IsNil)
+
+	// A subsequent update that doesn't request a new policy version must not
+	// discard the pending revocation target.
+	c.Check(skd.UpdatePCRProtectionPolicy(s.TPM(), primaryKey, params.PCRProfile, NoNewPCRPolicyVersion), IsNil)
+
+	c.Check(skd.RevokeOldPCRProtectionPolicies(s.TPM(), primaryKey), IsNil)
+
+	restore := s.CloseMockConnection(c)
+	defer restore()
+
+	_, _, err = k2.RecoverKeys()
+	c.Check(err, IsNil)
+	_, _, err = k1.RecoverKeys()
+	c.Check(err, ErrorMatches, "invalid key data role params: invalid PCR policy data: cannot complete authorization policy assertions: the PCR policy has been revoked")
+}
+
 func (s *updateSuite) TestRevokeOldPCRProtectionPoliciesWithPCRPolicyCounter(c *C) {
 	err := s.testRevokeOldPCRProtectionPolicies(c, &ProtectKeyParams{
 		PCRProfile:             tpm2test.NewPCRProfileFromCurrentValues(tpm2.HashAlgorithmSHA256, []int{7, 23}),
