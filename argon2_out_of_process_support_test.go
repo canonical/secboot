@@ -999,6 +999,14 @@ func (s *argon2OutOfProcessHandlerSupportSuiteExpensive) TestWaitForAndRunArgon2
 	// we're normally getting responses within ~10ms when running the KDF out
 	// of process. Try temporarily disabling GC during this test to see if it
 	// helps.
+	//
+	// Disabling the GC wasn't enough: the test kept failing intermittently on
+	// the Github runners, because a single response that is delayed by more
+	// than the watchdog period (200ms was used originally) fails the test, and
+	// a busy runner can stall the process for that long whilst it is using
+	// 2GiB of memory with several threads. The period is therefore much larger
+	// than the normal response time, but still short enough for the watchdog
+	// to run several times whilst the KDF is running.
 	runtime.GC()
 	origGCPercent := debug.SetGCPercent(-1)
 	defer debug.SetGCPercent(origGCPercent)
@@ -1015,7 +1023,7 @@ func (s *argon2OutOfProcessHandlerSupportSuiteExpensive) TestWaitForAndRunArgon2
 			Threads:    4,
 		},
 		wdHandler: HMACArgon2OutOfProcessWatchdogHandler(crypto.SHA256),
-		wdMonitor: HMACArgon2OutOfProcessWatchdogMonitor(crypto.SHA256, 200*time.Millisecond),
+		wdMonitor: HMACArgon2OutOfProcessWatchdogMonitor(crypto.SHA256, 1*time.Second),
 	})
 	c.Check(err, IsNil)
 	c.Check(rsp, DeepEquals, &Argon2OutOfProcessResponse{
