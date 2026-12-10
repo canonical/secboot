@@ -38,19 +38,16 @@ type pcrPolicyVersionOption int
 
 const (
 	// resetPcrPolicyVersion indicates that the new policy version should be set
-	// to the current counter value, or to the existing policy version if that is
-	// higher (because an earlier revocation is still pending). This is used for the
-	// initial policy when creating any key, and is also used when updating a policy
-	// for existing keys with the new SealedKeyData API when called with
-	// NoNewPCRPolicyVersion.
+	// to the current counter value. This is used for the initial policy when creating
+	// any key, and is also used when updating a policy for existing keys with the
+	// new SealedKeyData API when called with NoNewPCRPolicyVersion.
 	resetPcrPolicyVersion pcrPolicyVersionOption = iota
 
 	// newPcrPolicyVersion indicates that the new policy version should be the current
-	// counter value plus 1, or the existing policy version if that is higher (because
-	// an earlier revocation is still pending). This is used when updating a policy for
-	// existing keys with the new SealedKeyData API when called with NewPCRPolicyVersion.
-	// A subsequent counter increment to the new policy version will revoke all policies
-	// created with resetPcrPolicyVersion since the previous revocation.
+	// counter value plus 1. This is used when updating a policy for existing keys
+	// with the new SealedKeyData API when called with NewPCRPolicyVersion. A subsequent
+	// counter increment to the new policy version will revoke all policies created with
+	// resetPcrPolicyVersion since the previous revocation.
 	newPcrPolicyVersion
 
 	// incrementPolicyVersion indicates that the new policy version should be the
@@ -96,16 +93,6 @@ func (k *sealedKeyDataBase) updatePCRProtectionPolicyNoValidate(tpm *tpm2.TPMCon
 			policySequence = value
 			if policyVersionOption == newPcrPolicyVersion {
 				policySequence += 1
-			}
-
-			// Never lower the sequence below the one that is already stored. A previous
-			// update with newPcrPolicyVersion will have set it above the counter value, and
-			// until revokeOldPCRProtectionPolicies has incremented the counter to that
-			// value, the stored sequence is the only record of the pending revocation. If
-			// we replaced it with the counter value, the next revocation would have
-			// nothing to do and older policies would remain valid.
-			if current := k.data.Policy().PCRPolicySequence(); current > policySequence {
-				policySequence = current
 			}
 		case incrementPcrPolicyVersion:
 			policySequence = k.data.Policy().PCRPolicySequence() + 1
@@ -245,17 +232,14 @@ type PCRPolicyVersionOption int
 
 const (
 	// NoNewPCRPolicyVersion indicates that the version of an updated PCR
-	// policy will be set to the current value of the PCR policy counter,
-	// unless the key's existing policy version is higher because a previous
-	// revocation is still pending, in which case it is left unchanged.
+	// policy will be set to the current value of the PCR policy counter.
 	NoNewPCRPolicyVersion PCRPolicyVersionOption = iota
 
 	// NewPCRPolicyVersion indicates that the version of an updated PCR
 	// policy will be set to the current value of the PCR policy counter
-	// plus 1 (or left unchanged if the key's existing policy version is
-	// already higher). A subsequent revocation (where the counter is
-	// incremented to the policy version) will revoke all previous policies
-	// created with NoNewPCRPolicyVersion since the last revocation.
+	// plus 1. A subsequent revocation (where the counter is incremented
+	// by 1) will revoke all previous policies created with
+	// NoNewPCRPolicyVersion since the last revocation.
 	NewPCRPolicyVersion
 )
 
@@ -275,11 +259,9 @@ func (o PCRPolicyVersionOption) internalOpt() pcrPolicyVersionOption {
 // that was either returned by SealKeyToTPM or SealedKeyObject.UnsealFromTPM.
 //
 // If the sealed key was created with a PCR policy counter and policyVersionOption is set to [NoNewPCRPolicyVersion],
-// the sequence number of the new PCR policy will be set to the value of the corresponding counter. If
+// the the sequence number of the new PCR policy will be set to the value of the corresponding counter. If
 // policyVersionOption is set to [NewPCRPolicyVersion], then the sequence number will be set to 1 greater than the value
-// of the corresponding counter. In either case, the sequence number is never lowered below the existing one, so a
-// revocation that is still pending from an earlier update is preserved. A subsequent call to
-// RevokeOldPCRProtectionPolicies will revoke previous policies.
+// of the corresponding counter. A subsequent call to RevokeOldPCRProtectionPolicies will revoke previous policies.
 //
 // On success, this SealedKeyObject will have an updated authorization policy that includes a PCR policy computed
 // from the supplied PCRProtectionProfile. It must be persisted using SealedKeyObject.WriteAtomic.
