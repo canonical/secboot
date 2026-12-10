@@ -422,28 +422,37 @@ func (s *argon2Expensive) TestInProcessKDFDeriveDifferentKeyLen(c *C) {
 	})
 }
 
+// minInProcessKDFTime returns the shortest of several measurements of the time taken
+// by the in-process KDF for the specified parameters. Time measures wall clock time,
+// and anything else running on the machine (the other tests' garbage, or other jobs
+// on a shared CI runner) can only make a measurement longer, never shorter. The first
+// measurement is also slower than the rest because of cold caches and page faults.
+// A single measurement is therefore a poor basis for comparing the cost of 2 sets of
+// parameters, whereas the minimum of a few is stable.
+func (s *argon2Expensive) minInProcessKDFTime(c *C, params *Argon2CostParams) time.Duration {
+	var min time.Duration
+	for i := 0; i < 5; i++ {
+		runtime.GC()
+		d, err := InProcessArgon2KDF.Time(Argon2id, params)
+		c.Assert(err, IsNil)
+		if i == 0 || d < min {
+			min = d
+		}
+	}
+	return min
+}
+
 func (s *argon2Expensive) TestInProcessKDFTime(c *C) {
-	time1, err := InProcessArgon2KDF.Time(Argon2id, &Argon2CostParams{Time: 4, MemoryKiB: 32 * 1024, Threads: 4})
-	c.Check(err, IsNil)
+	time1 := s.minInProcessKDFTime(c, &Argon2CostParams{Time: 4, MemoryKiB: 32 * 1024, Threads: 4})
 
-	runtime.GC()
-	time2, err := InProcessArgon2KDF.Time(Argon2id, &Argon2CostParams{Time: 16, MemoryKiB: 32 * 1024, Threads: 4})
-	c.Check(err, IsNil)
-	// XXX: this needs a checker like go-tpm2/testutil's IntGreater, which copes with
-	// types of int64 kind
+	time2 := s.minInProcessKDFTime(c, &Argon2CostParams{Time: 16, MemoryKiB: 32 * 1024, Threads: 4})
 	c.Check(time2 > time1, testutil.IsTrue)
 
-	runtime.GC()
-	time2, err = InProcessArgon2KDF.Time(Argon2id, &Argon2CostParams{Time: 4, MemoryKiB: 128 * 1024, Threads: 4})
-	c.Check(err, IsNil)
-	// XXX: this needs a checker like go-tpm2/testutil's IntGreater, which copes with
-	// types of int64 kind
+	time2 = s.minInProcessKDFTime(c, &Argon2CostParams{Time: 4, MemoryKiB: 128 * 1024, Threads: 4})
 	c.Check(time2 > time1, testutil.IsTrue)
 
-	runtime.GC()
-	time2, err = InProcessArgon2KDF.Time(Argon2id, &Argon2CostParams{Time: 4, MemoryKiB: 32 * 1024, Threads: 1})
-	c.Check(err, IsNil)
-	// XXX: this needs a checker like go-tpm2/testutil's IntGreater, which copes with
-	// types of int64 kind
-	c.Check(time2 > time1, testutil.IsTrue)
+	// Note that previously there was one more comparison: `Threads: 4` vs `Threads: 1`.
+	// Now number of threads isn't compared: Argon2 with more threads only runs faster if
+	// there are idle CPUs to run them on, which is not always the case on GitHub CI
+	// runners. On a busy or small machine, 1 thread is not necessarily slower than 4.
 }
