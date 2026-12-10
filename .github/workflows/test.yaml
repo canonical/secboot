@@ -23,9 +23,23 @@ jobs:
         go-version: ${{ matrix.goversion }}
     - name: Install dependencies
       run: |
-          sudo apt-get update
-          sudo apt-get install -y sbsigntool libkeyutils-dev
-          sudo snap install tpm2-simulator
+          # The runners' network, the apt mirrors, the snap store and snapd
+          # itself intermittently fail, so retry each command a few times.
+          retry() {
+              for attempt in 1 2 3; do
+                  if "$@"; then
+                      return 0
+                  fi
+                  echo "::warning::'$*' failed (attempt $attempt of 3)"
+                  if [ "$attempt" -lt 3 ]; then
+                      sleep $((attempt * 10))
+                  fi
+              done
+              return 1
+          }
+          retry sudo apt-get update
+          retry sudo apt-get install -y sbsigntool libkeyutils-dev
+          retry sudo snap install tpm2-simulator
     - name: Build
       run: go build -v
     - name: Test
