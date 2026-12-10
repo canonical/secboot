@@ -14,12 +14,12 @@ jobs:
           - '1.23'
           - stable
     steps:
+    - name: Checkout code
+      uses: actions/checkout@v7
     - name: Set up Go ${{ matrix.goversion }}
-      uses: actions/setup-go@v4
+      uses: actions/setup-go@v7
       with:
         go-version: ${{ matrix.goversion }}
-    - name: Checkout code
-      uses: actions/checkout@v3
     - name: Install dependencies
       run: |
           sudo apt-get update
