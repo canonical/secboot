@@ -267,7 +267,12 @@ func checkDiscreteTPMPartialResetAttackMitigationStatusAMD64(env internal_efi.Ho
 	}
 
 	discreteTPM, err := isTPMDiscrete(env)
-	if err != nil {
+	switch {
+	case errors.Is(err, errTPMDiscretenessUnknown):
+		// We can't determine whether the TPM is discrete, so assume the
+		// worst case and treat it as a discrete TPM.
+		discreteTPM = true
+	case err != nil:
 		return dtpmPartialResetAttackMitigationUnknown, &TPM2DeviceError{err}
 	}
 
