@@ -992,6 +992,83 @@ func (s *fwLoadHandlerSuite) TestMeasureImageStartDriversAndAppsProfile2(c *C) {
 	})
 }
 
+// newDriversAndAppsTransitionLog finds the first post-separator stopping
+// marker and checks which one the fixture supplies.
+func newDriversAndAppsTransitionLog(c *C, secureBootDisabled bool, wantPCR tpm2.Handle, wantType tcglog.EventType) (log *tcglog.Log, separator, marker int) {
+	log = efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:         []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		SecureBootDisabled: secureBootDisabled,
+	})
+	separator = -1
+	for i, event := range log.Events {
+		switch {
+		case separator < 0:
+			if event.PCRIndex == internal_efi.DriversAndAppsPCR && event.EventType == tcglog.EventTypeSeparator {
+				separator = i
+			}
+		case event.PCRIndex == internal_efi.SecureBootPolicyPCR && event.EventType == tcglog.EventTypeEFIVariableAuthority,
+			event.PCRIndex == internal_efi.BootManagerCodePCR && event.EventType == tcglog.EventTypeEFIBootServicesApplication:
+			c.Assert(event.PCRIndex, Equals, wantPCR)
+			c.Assert(event.EventType, Equals, wantType)
+			return log, separator, i
+		}
+	}
+	c.Fatalf("fixture does not contain a PCR2 separator followed by a stopping marker")
+	return nil, 0, 0
+}
+
+func insertDriversAndAppsTestEvent(log *tcglog.Log, index int) {
+	event := &tcglog.Event{
+		PCRIndex:  internal_efi.DriversAndAppsPCR,
+		EventType: tcglog.EventTypeEFIBootServicesDriver,
+	}
+	events := append([]*tcglog.Event(nil), log.Events[:index]...)
+	log.Events = append(append(events, event), log.Events[index:]...)
+}
+
+func (s *fwLoadHandlerSuite) testMeasureImageStartDriversAndAppsStopsAt(c *C, secureBootDisabled bool, pcr tpm2.Handle, eventType tcglog.EventType) {
+	log, _, marker := newDriversAndAppsTransitionLog(c, secureBootDisabled, pcr, eventType)
+	insertDriversAndAppsTestEvent(log, marker+1)
+
+	s.testMeasureImageStart(c, &testFwMeasureImageStartData{
+		log:  log,
+		alg:  tpm2.HashAlgorithmSHA256,
+		pcrs: MakePcrFlags(internal_efi.DriversAndAppsPCR),
+		expectedEvents: []*mockPcrBranchEvent{
+			{pcr: 2, eventType: mockPcrBranchResetEvent},
+			{pcr: 2, eventType: mockPcrBranchExtendEvent, digest: testutil.DecodeHexString(c, "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119")},
+		},
+	})
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartDriversAndAppsStopsAtAuthority(c *C) {
+	s.testMeasureImageStartDriversAndAppsStopsAt(c, false, internal_efi.SecureBootPolicyPCR, tcglog.EventTypeEFIVariableAuthority)
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartDriversAndAppsStopsAtApplication(c *C) {
+	s.testMeasureImageStartDriversAndAppsStopsAt(c, true, internal_efi.BootManagerCodePCR, tcglog.EventTypeEFIBootServicesApplication)
+}
+
+func (s *fwLoadHandlerSuite) measureDriversAndAppsTestLog(c *C, log *tcglog.Log) error {
+	collector := NewVariableSetCollector(efitest.NewMockHostEnvironment(efitest.MockVars{}, nil))
+	ctx := newMockPcrBranchContext(&mockPcrProfileContext{
+		alg:  tpm2.HashAlgorithmSHA256,
+		pcrs: MakePcrFlags(internal_efi.DriversAndAppsPCR)}, nil, collector.Next())
+	return NewFwLoadHandler(log).MeasureImageStart(ctx)
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartDriversAndAppsRejectsUnexpectedEventBeforeMarker(c *C) {
+	log, _, marker := newDriversAndAppsTransitionLog(c, false, internal_efi.SecureBootPolicyPCR, tcglog.EventTypeEFIVariableAuthority)
+	insertDriversAndAppsTestEvent(log, marker)
+	c.Check(s.measureDriversAndAppsTestLog(c, log), ErrorMatches, "cannot measure drivers and apps: unexpected post-separator event type .* in PCR 2")
+}
+
+func (s *fwLoadHandlerSuite) TestMeasureImageStartDriversAndAppsRequiresMarkerAfterSeparator(c *C) {
+	log, separator, _ := newDriversAndAppsTransitionLog(c, false, internal_efi.SecureBootPolicyPCR, tcglog.EventTypeEFIVariableAuthority)
+	log.Events = log.Events[:separator+1]
+	c.Check(s.measureDriversAndAppsTestLog(c, log), ErrorMatches, "cannot measure drivers and apps: missing post-separator authorization or application event in log")
+}
+
 func (s *fwLoadHandlerSuite) TestMeasureImageStartErrDisallowDMAProtectionDisabled(c *C) {
 	collector := NewVariableSetCollector(efitest.NewMockHostEnvironment(makeMockVars(c, withMsSecureBootConfig()), nil))
 	ctx := newMockPcrBranchContext(&mockPcrProfileContext{

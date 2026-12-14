@@ -423,18 +423,46 @@ func (h *fwLoadHandler) measurePlatformFirmware(ctx pcrBranchContext) error {
 }
 
 func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext) error {
+	seenSeparator := false
 	for _, event := range h.log.Events {
-		if event.PCRIndex != internal_efi.DriversAndAppsPCR {
+		if seenSeparator {
+			// The PCR2 separator begins the transition to OS-present. After it, reject
+			// any PCR2 event until we see a PCR7 authority or PCR4 application event.
+			// These events suggest an application launch is approaching, but do not
+			// prove that it is the OS loader. Stop checking the log after any of the
+			// two events was detected.
+			switch event.PCRIndex {
+			case internal_efi.SecureBootPolicyPCR:
+				if event.EventType == tcglog.EventTypeEFIVariableAuthority {
+					return nil
+				}
+			case internal_efi.BootManagerCodePCR:
+				if event.EventType == tcglog.EventTypeEFIBootServicesApplication {
+					return nil
+				}
+			case internal_efi.DriversAndAppsPCR:
+				return fmt.Errorf("unexpected post-separator event type %v in PCR %d", event.EventType, event.PCRIndex)
+			}
 			continue
 		}
 
+		if event.PCRIndex != internal_efi.DriversAndAppsPCR {
+			continue
+		}
 		if event.EventType == tcglog.EventTypeSeparator {
-			return h.measureSeparator(ctx, internal_efi.DriversAndAppsPCR, event)
+			if err := h.measureSeparator(ctx, internal_efi.DriversAndAppsPCR, event); err != nil {
+				return err
+			}
+			seenSeparator = true
+			continue
 		}
 		ctx.ExtendPCR(internal_efi.DriversAndAppsPCR, event.Digests[ctx.PCRAlg()])
 	}
 
-	return errors.New("missing separator in log")
+	if !seenSeparator {
+		return errors.New("missing separator in log")
+	}
+	return errors.New("missing post-separator authorization or application event in log")
 }
 
 func (h *fwLoadHandler) measureBootManagerCodePreOS(ctx pcrBranchContext) error {
