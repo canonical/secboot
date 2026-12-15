@@ -34,7 +34,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Go
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02F61F03,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, IsNil)
 }
 
@@ -43,7 +43,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Go
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02F21F03,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, IsNil)
 }
 
@@ -52,7 +52,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000255,
 		Hfsts5: 0x02F61F03,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
@@ -62,7 +62,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02F61F03,
 		Hfsts6: 0x00200000,
-	})
+	}, false)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
@@ -72,7 +72,38 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02F61F03,
 		Hfsts6: 0x40000000,
-	})
+	}, false)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
+func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18GoodNoManufLockSkipped(c *C) {
+	err := CheckHostSecurityIntelBootGuardCSME18(HfstsRegistersCsme18{
+		Hfsts1: 0x94000245,
+		Hfsts5: 0x02F61F03,
+		Hfsts6: 0x40000000,
+	}, true)
+	c.Check(err, IsNil)
+}
+
+func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18ErrFPFsNotLockedNoManufLockSkipped(c *C) {
+	// Skipping the HFSTS6 bit 21 check must not weaken the FPF SOC lock check.
+	err := CheckHostSecurityIntelBootGuardCSME18(HfstsRegistersCsme18{
+		Hfsts1: 0x94000245,
+		Hfsts5: 0x02F61F03,
+		Hfsts6: 0x00000000,
+	}, true)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
+func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18ErrNoSPIProtectionNoManufLockSkipped(c *C) {
+	// Skipping the HFSTS6 bit 21 check must not weaken the HFSTS1 bit 4 check.
+	err := CheckHostSecurityIntelBootGuardCSME18(HfstsRegistersCsme18{
+		Hfsts1: 0x94000255,
+		Hfsts5: 0x02F61F03,
+		Hfsts6: 0x40000000,
+	}, true)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
@@ -82,7 +113,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02F61F01,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: invalid BootGuard profile`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
@@ -92,7 +123,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02E21F03,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: unsupported BootGuard profile`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
@@ -102,7 +133,7 @@ func (*hostSecurityIntelCsme18Suite) TestCheckHostSecurityIntelBootGuardCSME18Er
 		Hfsts1: 0x94000245,
 		Hfsts5: 0x02EE1F03,
 		Hfsts6: 0x40200000,
-	})
+	}, false)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: unsupported BootGuard profile`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
