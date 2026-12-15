@@ -81,10 +81,15 @@ func toHfstsRegistersCsme11(regs hfstsRegisters) hfstsRegistersCsme11 {
 }
 
 const (
-	// hfsts1Csme11MfgMode indicates that the system is in manufacturing mode. Note that
-	// fwupd and coreboot refer to this bit as manufacturing mode whilst slimbootloader refers
-	// to this as SPI protection mode. Based on this and the comments in coreboot, this bit
-	// is set when the SPI flash descriptor is locked.
+	// hfsts1Csme11MfgMode is HFSTS1 bit 4. Intel repurposed this bit between CSME
+	// versions:
+	//   - CSME 11 to 15: "manufacturing mode". It is set if the ME has not been
+	//     closed at End of Manufacturing (EOM). fwupd and coreboot call it mfg_mode.
+	//   - CSME 16 onwards: "SPI protection mode". It is set if the SPI flash
+	//     descriptor is unprotected, ie, the host can write to it. slimbootloader
+	//     calls it SpiProtectionMode ("0 - Protected; 1 - UnProtected").
+	// Either way, a set bit means that the platform has not been locked down for
+	// production.
 	hfsts1Csme11MfgMode hfsts1Csme11 = 1 << 4
 
 	hfsts6Csme11ForceBootPolicy        hfsts6Csme11 = 1 << 0
@@ -103,8 +108,22 @@ const (
 )
 
 func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool {
-	// This is based on the checks from
+	// These checks are based on fwupd, see
+	// https://github.com/fwupd/fwupd/blob/c0791aa9d8fb305a21b09179ba86f3129bdecd41/libfwupdplugin/fu-intel-me-device.c
+	//
+	// - HFSTS1 bit 4 is set (see hfsts1Csme11MfgMode): this corresponds to fwupd's
+	//   org.fwupd.hsi.Mei.ManufacturingMode attribute.
+	// - HFSTS6 bit 30 (FPF SOC configuration lock) is clear (CSME 14 onwards): the
+	//   field programmable fuses haven't been burned and locked. This corresponds to
+	//   fwupd's org.fwupd.hsi.IntelBootguard.Otp attribute.
+	//
+	// The check for HFSTS6 bit 21 (manufacturing variables lock) on CSME 16 onwards
+	// is not one that fwupd makes. fwupd used to check it for CSME 18, but dropped it in
+	// https://github.com/fwupd/fwupd/pull/8318. It comes from coreboot's
+	// is_manufacturing_mode(), see
 	// https://github.com/coreboot/coreboot/blob/eb5bdf06b92534b6f66f612297a4ccb69008b4ac/src/soc/intel/common/block/cse/cse_spec.c#L15
+	// coreboot only uses that function to log whether the platform is in manufacturing
+	// mode, so it is not an authoritative source for this check.
 	if regs.Hfsts1&hfsts1Csme11MfgMode > 0 {
 		return true
 	}
