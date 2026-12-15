@@ -750,6 +750,30 @@ func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLo
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
 
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLockPlatformVendorErrorCSME18(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:18.0.5.2141
+0:18.0.5.2141
+0:18.0.5.2066
+`),
+		"fw_status": fwStatusNoManufLockCSME18,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	// Two DMI devices makes the platform vendor lookup fail.
+	dmiAttrs := map[string][]byte{
+		"sys_vendor":  []byte("LENOVO\n"),
+		"bios_vendor": []byte("LENOVO\n"),
+	}
+	dmi1 := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", dmiAttrs, nil)
+	dmi2 := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id2", nil, "dmi", dmiAttrs, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi1, dmi2))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: cannot determine platform vendor: unexpected number of devices for dmi subsystem: 2`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
 func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLockLenovoSystemOtherBIOSCSME18(c *C) {
 	attrs := map[string][]byte{
 		"fw_ver": []byte(`0:18.0.5.2141

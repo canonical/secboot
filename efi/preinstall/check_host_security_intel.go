@@ -336,7 +336,9 @@ func checkHostSecurityIntelBootGuard(env internal_efi.HostEnvironment) error {
 	if vers.Major > 15 && toHfstsRegistersCsme11(regs).Hfsts6&hfsts6Csme11MfgLock == 0 {
 		lenovo, err := isLenovoPlatform(env)
 		if err != nil {
-			return fmt.Errorf("cannot determine platform vendor: %w", err)
+			// Treat this as a missing root-of-trust rather than a fatal error, so that
+			// the user can still fall back to a PIN or password.
+			return &NoHardwareRootOfTrustError{fmt.Errorf("cannot determine platform vendor: %w", err)}
 		}
 		skipMfgLockCheck = lenovo
 	}
