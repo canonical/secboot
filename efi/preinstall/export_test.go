@@ -101,6 +101,7 @@ var (
 	ErrInvalidLockoutAuthValueSupplied                    = errInvalidLockoutAuthValueSupplied
 	InsertActionProceed                                   = insertActionProceed
 	IsLaunchedFromLoadOption                              = isLaunchedFromLoadOption
+	IsLenovoPlatform                                      = isLenovoPlatform
 	IsPPIActionAvailable                                  = isPPIActionAvailable
 	IsTPMDiscrete                                         = isTPMDiscrete
 	IsTPMDiscreteFromIntelBootGuard                       = isTPMDiscreteFromIntelBootGuard
