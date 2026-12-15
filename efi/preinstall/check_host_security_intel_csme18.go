@@ -44,6 +44,9 @@ func (reg hfsts5Csme18) btgProfile() btgProfile {
 }
 
 const (
+	// hfsts1Csme18SPIProtectionMode is HFSTS1 bit 4. It is set if the SPI flash
+	// descriptor is unprotected. On CSME 11 to 15 the same bit meant "manufacturing
+	// mode", see hfsts1Csme11MfgMode.
 	hfsts1Csme18SPIProtectionMode hfsts1Csme18 = 1 << 4
 
 	hfsts5Csme18BtgProfileValid hfsts5Csme18 = 1 << 1
@@ -72,8 +75,10 @@ func toHfstsRegistersCsme18(regs hfstsRegisters) hfstsRegistersCsme18 {
 }
 
 func isInManufacturingModeCSME18(regs hfstsRegistersCsme18) bool {
-	// This is based on the checks from
-	// https://github.com/coreboot/coreboot/blob/eb5bdf06b92534b6f66f612297a4ccb69008b4ac/src/soc/intel/common/block/cse/cse_spec.c#L15
+	// These checks are the same as for CSME 11 onwards, see isInManufacturingModeCSME11.
+	// HFSTS6 bit 21 (manufacturing variables lock) is not checked by fwupd, which
+	// dropped it in https://github.com/fwupd/fwupd/pull/8318. It comes from coreboot's
+	// is_manufacturing_mode(), which only uses it for logging.
 	if regs.Hfsts1&hfsts1Csme18SPIProtectionMode > 0 {
 		return true
 	}
