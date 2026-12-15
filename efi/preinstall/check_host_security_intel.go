@@ -327,11 +327,25 @@ func checkHostSecurityIntelBootGuard(env internal_efi.HostEnvironment) error {
 		return &NoHardwareRootOfTrustError{errors.New("BootGuard ACM is not active")}
 	}
 
-	if vers.Major < 18 {
-		return checkHostSecurityIntelBootGuardCSME11(vers, toHfstsRegistersCsme11(regs))
+	// The HFSTS6 manufacturing variables lock (bit 21) is only meaningful from CSME 16
+	// onwards. If it is clear, then CSME doesn't lock the OEM configuration variables.
+	// Lenovo has told us that its platforms are protected by their BIOS in this case, so
+	// we only skip the check on Lenovo platforms. Avoid looking at the platform unless
+	// the result is relevant.
+	var skipMfgLockCheck bool
+	if vers.Major > 15 && toHfstsRegistersCsme11(regs).Hfsts6&hfsts6Csme11MfgLock == 0 {
+		lenovo, err := isLenovoPlatform(env)
+		if err != nil {
+			return fmt.Errorf("cannot determine platform vendor: %w", err)
+		}
+		skipMfgLockCheck = lenovo
 	}
 
-	return checkHostSecurityIntelBootGuardCSME18(toHfstsRegistersCsme18(regs))
+	if vers.Major < 18 {
+		return checkHostSecurityIntelBootGuardCSME11(vers, toHfstsRegistersCsme11(regs), skipMfgLockCheck)
+	}
+
+	return checkHostSecurityIntelBootGuardCSME18(toHfstsRegistersCsme18(regs), skipMfgLockCheck)
 }
 
 const (

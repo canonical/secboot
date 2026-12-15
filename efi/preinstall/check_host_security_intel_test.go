@@ -566,6 +566,47 @@ func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLo
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
 }
 
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardGoodNoManufLockLenovoCSME11(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:16.1.27.2176
+0:16.1.27.2176
+0:16.0.15.1624
+`),
+		"fw_status": fwStatusNoManufLockCSME11,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	dmi := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", map[string][]byte{
+		"sys_vendor":  []byte("LENOVO\n"),
+		"bios_vendor": []byte("LENOVO\n"),
+	}, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, IsNil)
+}
+
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLockNotLenovoCSME11(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:16.1.27.2176
+0:16.1.27.2176
+0:16.0.15.1624
+`),
+		"fw_status": fwStatusNoManufLockCSME11,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	dmi := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", map[string][]byte{
+		"sys_vendor":  []byte("Dell Inc.\n"),
+		"bios_vendor": []byte("Dell Inc.\n"),
+	}, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
 func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrUnsupportedNoFVMECSME11(c *C) {
 	attrs := map[string][]byte{
 		"fw_ver": []byte(`0:16.1.27.2176
@@ -663,6 +704,68 @@ func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLo
 		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
 	))
 	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardGoodNoManufLockLenovoCSME18(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:18.0.5.2141
+0:18.0.5.2141
+0:18.0.5.2066
+`),
+		"fw_status": fwStatusNoManufLockCSME18,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	dmi := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", map[string][]byte{
+		"sys_vendor":  []byte("LENOVO\n"),
+		"bios_vendor": []byte("LENOVO\n"),
+	}, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, IsNil)
+}
+
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLockNotLenovoCSME18(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:18.0.5.2141
+0:18.0.5.2141
+0:18.0.5.2066
+`),
+		"fw_status": fwStatusNoManufLockCSME18,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	dmi := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", map[string][]byte{
+		"sys_vendor":  []byte("Dell Inc.\n"),
+		"bios_vendor": []byte("Dell Inc.\n"),
+	}, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi))
+	err := CheckHostSecurityIntelBootGuard(env)
+	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
+	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
+func (s *hostSecurityIntelSuite) TestCheckHostSecurityIntelBootGuardErrNoManufLockLenovoSystemOtherBIOSCSME18(c *C) {
+	attrs := map[string][]byte{
+		"fw_ver": []byte(`0:18.0.5.2141
+0:18.0.5.2141
+0:18.0.5.2066
+`),
+		"fw_status": fwStatusNoManufLockCSME18,
+	}
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:16.0/mei/mei0", map[string]string{"DEVNAME": "mei0"}, "mei", attrs, efitest.NewMockSysfsDevice(
+		"/sys/devices/pci0000:00:16:0", map[string]string{"DRIVER": "mei_me"}, "pci", nil, nil,
+	))
+	dmi := efitest.NewMockSysfsDevice("/sys/devices/virtual/dmi/id", nil, "dmi", map[string][]byte{
+		"sys_vendor":  []byte("LENOVO\n"),
+		"bios_vendor": []byte("American Megatrends International, LLC.\n"),
+	}, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(efitest.WithSysfsDevices(device, dmi))
 	err := CheckHostSecurityIntelBootGuard(env)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: system is in manufacturing mode`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})

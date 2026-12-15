@@ -107,7 +107,10 @@ const (
 	errorEnforcementPolicyCsme11ShutdownNow    errorEnforcementPolicyCsme11 = 3 // fwupd defines this as 2, which I think is wrong.
 )
 
-func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool {
+// isInManufacturingModeCSME11 returns true if the system appears to be in manufacturing mode.
+// If skipMfgLockCheck is true, the HFSTS6 manufacturing variables lock bit isn't checked on
+// CSME 16 onwards.
+func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11, skipMfgLockCheck bool) bool {
 	// These checks are based on fwupd, see
 	// https://github.com/fwupd/fwupd/blob/c0791aa9d8fb305a21b09179ba86f3129bdecd41/libfwupdplugin/fu-intel-me-device.c
 	//
@@ -124,6 +127,13 @@ func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool
 	// https://github.com/coreboot/coreboot/blob/eb5bdf06b92534b6f66f612297a4ccb69008b4ac/src/soc/intel/common/block/cse/cse_spec.c#L15
 	// coreboot only uses that function to log whether the platform is in manufacturing
 	// mode, so it is not an authoritative source for this check.
+	//
+	// Platforms that use Intel's Flexible EOM can legitimately ship with this bit clear,
+	// in which case CSME doesn't lock the OEM configuration variables. Instead, this relies
+	// on the platform vendor protecting them by other means. That is an assurance from the
+	// vendor and is not something that we can verify, so the caller must only set
+	// skipMfgLockCheck for platforms where the vendor has given that assurance (see
+	// isLenovoPlatform). See https://github.com/canonical/secboot/issues/572.
 	if regs.Hfsts1&hfsts1Csme11MfgMode > 0 {
 		return true
 	}
@@ -132,7 +142,7 @@ func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool
 			return true
 		}
 	}
-	if vers.Major > 15 {
+	if vers.Major > 15 && !skipMfgLockCheck {
 		if regs.Hfsts6&hfsts6Csme11MfgLock == 0 {
 			return true
 		}
@@ -141,12 +151,13 @@ func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool
 }
 
 // checkHostSecurityIntelBootGuardCSME11 checks the BootGuard configuration CSME versions 11 to 17.
-func checkHostSecurityIntelBootGuardCSME11(vers meVersion, regs hfstsRegistersCsme11) error {
+// See isInManufacturingModeCSME11 for the meaning of skipMfgLockCheck.
+func checkHostSecurityIntelBootGuardCSME11(vers meVersion, regs hfstsRegistersCsme11, skipMfgLockCheck bool) error {
 	// These checks are based on the HSI checks performed in the pci-mei
 	// plugin in fwupd.
 
 	// Make sure that the system is not in manufacturing mode.
-	if isInManufacturingModeCSME11(vers, regs) {
+	if isInManufacturingModeCSME11(vers, regs, skipMfgLockCheck) {
 		return &NoHardwareRootOfTrustError{errors.New("system is in manufacturing mode")}
 	}
 

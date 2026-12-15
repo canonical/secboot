@@ -74,16 +74,18 @@ func toHfstsRegistersCsme18(regs hfstsRegisters) hfstsRegistersCsme18 {
 	}
 }
 
-func isInManufacturingModeCSME18(regs hfstsRegistersCsme18) bool {
-	// These checks are the same as for CSME 11 onwards, see isInManufacturingModeCSME11.
-	// HFSTS6 bit 21 (manufacturing variables lock) is not checked by fwupd, which
-	// dropped it in https://github.com/fwupd/fwupd/pull/8318. It comes from coreboot's
-	// is_manufacturing_mode(), which only uses it for logging.
+// isInManufacturingModeCSME18 returns true if the system appears to be in manufacturing mode.
+// If skipMfgLockCheck is true, the HFSTS6 manufacturing variables lock bit isn't checked.
+func isInManufacturingModeCSME18(regs hfstsRegistersCsme18, skipMfgLockCheck bool) bool {
+	// These checks are the same as for CSME 11 onwards, see isInManufacturingModeCSME11,
+	// including the rationale for skipMfgLockCheck.
 	if regs.Hfsts1&hfsts1Csme18SPIProtectionMode > 0 {
 		return true
 	}
-	if regs.Hfsts6&hfsts6Csme18MfgLock == 0 {
-		return true
+	if !skipMfgLockCheck {
+		if regs.Hfsts6&hfsts6Csme18MfgLock == 0 {
+			return true
+		}
 	}
 	if regs.Hfsts6&hfsts6Csme18FPFSOCLock == 0 {
 		return true
@@ -92,12 +94,13 @@ func isInManufacturingModeCSME18(regs hfstsRegistersCsme18) bool {
 }
 
 // checkHostSecurityIntelBootGuardCSME18 checks the BootGuard configuration CSME versions 18 onwards.
-func checkHostSecurityIntelBootGuardCSME18(regs hfstsRegistersCsme18) error {
+// See isInManufacturingModeCSME11 for the meaning of skipMfgLockCheck.
+func checkHostSecurityIntelBootGuardCSME18(regs hfstsRegistersCsme18, skipMfgLockCheck bool) error {
 	// These checks are based on the HSI checks performed in the pci-mei
 	// plugin in fwupd.
 
 	// Make sure that the system is not in manufacturing mode.
-	if isInManufacturingModeCSME18(regs) {
+	if isInManufacturingModeCSME18(regs, skipMfgLockCheck) {
 		return &NoHardwareRootOfTrustError{errors.New("system is in manufacturing mode")}
 	}
 
