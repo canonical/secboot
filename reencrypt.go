@@ -124,14 +124,12 @@ func ReencryptionForActiveVolume(activeName string) (Reencryption, error) {
 	for name, backend := range storageContainerHandlers {
 		reencrypt, err := backend.NewOnlineReencryption(activeName)
 		if err != nil {
-			// This backend is supposed to handle this active name, but there is an error
-			return nil, fmt.Errorf("cannot probe %q backend for active name %q: %w", name, activeName, err)
+			// This backend cannot handle this active name
+			fmt.Printf("backend %q cannot get reencryption handler for %q: %v\n", name, activeName, err)
+			// Look for another registered backend
+			continue
 		}
-		if reencrypt != nil {
-			return reencrypt, nil
-		}
-		// This backend is not supposed to handle this active name
-		// Look for another registered backend
+		return reencrypt, nil
 	}
 
 	return nil, ErrReencryptionNoBackend

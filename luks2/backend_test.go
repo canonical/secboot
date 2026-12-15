@@ -299,8 +299,9 @@ func (s *backendSuite) TestBackendNewOnlineReencryptionErrNotLuks2(c *C) {
 	defer mockCryptsetup.Restore()
 
 	reencryption, err := s.backend.NewOnlineReencryption("some-active-name")
+	c.Assert(err, NotNil)
+	c.Check(err, ErrorMatches, "not a luks2 device.*")
 	c.Assert(reencryption, IsNil)
-	c.Assert(err, IsNil)
 }
 
 func (s *backendSuite) TestBackendNewOnlineReencryptionErrNoDevice(c *C) {
@@ -310,7 +311,7 @@ func (s *backendSuite) TestBackendNewOnlineReencryptionErrNoDevice(c *C) {
 
 	reencryption, err := s.backend.NewOnlineReencryption("some-active-name")
 	c.Assert(err, NotNil)
-	c.Check(err, ErrorMatches, "cannot get device of cryptsetup active name 'some-active-name'")
+	c.Check(err, ErrorMatches, "cannot get device of cryptsetup active name")
 	c.Assert(reencryption, IsNil)
 }
 
@@ -320,6 +321,7 @@ func (s *backendSuite) TestBackendNewOnlineReencryptionErrExit1(c *C) {
 	defer mockCryptsetup.Restore()
 
 	reencryption, err := s.backend.NewOnlineReencryption("some-active-name")
-	c.Assert(err, IsNil)
+	c.Assert(err, NotNil)
+	c.Check(err, ErrorMatches, ".*cryptsetup failed with: exit status 1")
 	c.Assert(reencryption, IsNil)
 }

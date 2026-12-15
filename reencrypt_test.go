@@ -101,9 +101,8 @@ func (s *reencryptSuite) TestReencryptionForActiveVolumeNotFound(c *C) {
 }
 
 func (s *reencryptSuite) TestReencryptionForActiveVolumeWithMultipleBackends(c *C) {
-	// Test that a backend that doesn't recognize the active name (ie,
-	// returns (nil, nil)) doesn't prevent another backend that does
-	// recognize it from returning an error.
+	// Test that a backend that doesn't recognize the active name doesn't prevent
+	// another backend from returning a valid reencryption handler.
 	secboot.RegisterStorageContainerBackend("backend-mock-22", new(mockStorageContainerBackend))
 	defer secboot.RegisterStorageContainerBackend("backend-mock-22", nil)
 
@@ -121,6 +120,6 @@ func (s *reencryptSuite) TestReencryptionForActiveVolumeError(c *C) {
 	s.backend.setNewOnlineReencryptionErr(expectedErr)
 
 	reencryption, err := secboot.ReencryptionForActiveVolume("active-name-x")
-	c.Check(err, ErrorMatches, `cannot probe "backend-mock-1" backend for active name "active-name-x": some error`)
+	c.Check(err, Equals, secboot.ErrReencryptionNoBackend)
 	c.Assert(reencryption, IsNil)
 }

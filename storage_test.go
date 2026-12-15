@@ -21,6 +21,7 @@ package secboot_test
 
 import (
 	"context"
+	"fmt"
 
 	. "gopkg.in/check.v1"
 
@@ -131,7 +132,7 @@ func (b *mockStorageContainerBackend) NewOnlineReencryption(activeName string) (
 
 	reencryption, exists := b.reencryptions[activeName]
 	if !exists {
-		return nil, nil
+		return nil, fmt.Errorf("no such active name")
 	}
 	return reencryption, nil
 }
