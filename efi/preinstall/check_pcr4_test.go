@@ -46,6 +46,21 @@ type testCheckBootManagerCodeMeasurementsParams struct {
 	expectedResult *BootManagerCodeResult
 }
 
+// clearFirstLaunchDevicePath removes the device path from the first application launch
+// event in PCR4.
+func clearFirstLaunchDevicePath(c *C, log *tcglog.Log) {
+	for _, ev := range log.Events {
+		if ev.PCRIndex != internal_efi.BootManagerCodePCR || ev.EventType != tcglog.EventTypeEFIBootServicesApplication {
+			continue
+		}
+		data, ok := ev.Data.(*tcglog.EFIImageLoadEvent)
+		c.Assert(ok, testutil.IsTrue)
+		data.DevicePath = nil
+		return
+	}
+	c.Fatal("no application launch event in log")
+}
+
 func (s *pcr4Suite) testCheckBootManagerCodeMeasurements(c *C, params *testCheckBootManagerCodeMeasurementsParams) error {
 	log, err := params.env.ReadEventLog()
 	c.Assert(err, IsNil)
@@ -485,6 +500,69 @@ func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsBadWithUnexpectedSysprep
 		pcrAlg: tpm2.HashAlgorithmSHA256,
 	})
 	c.Check(err, ErrorMatches, `encountered pre-OS EV_EFI_BOOT_SERVICES_APPLICATION event for \\PciRoot\(0x0\)\\Pci\(0x1d,0x0\)\\Pci\(0x0,0x0\)\\NVMe\(0x1,00-00-00-00-00-00-00-00\)\\HD\(1,GPT,66de947b-fdb2-4525-b752-30d66bb2b960\)\\\\EFI\\Dell\\sysprep.efi when no sysprep applications are expected`)
+}
+
+func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsGoodWithIBLWithEmptyDevicePath(c *C) {
+	// Some firmware measures the initial boot loader without a device path. This is
+	// ok because its digest matches the supplied image.
+	log := efitest.NewLog(c, &efitest.LogOptions{Algorithms: []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256}})
+	clearFirstLaunchDevicePath(c, log)
+
+	err := s.testCheckBootManagerCodeMeasurements(c, &testCheckBootManagerCodeMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(log),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		images: []secboot_efi.Image{
+			&mockImage{contents: []byte("mock shim executable"), digest: shimDigestDefault},
+			&mockImage{contents: []byte("mock grub executable"), digest: grubDigestDefault},
+			&mockImage{contents: []byte("mock kernel executable"), digest: kernelDigestDefault},
+		},
+		expectedResult: &BootManagerCodeResult{},
+	})
+	c.Check(err, IsNil)
+}
+
+func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsBadWithOSPresentFirmwareAppWithEmptyDevicePath(c *C) {
+	// Absolute launched as part of OS-present can't be identified without a device
+	// path. Make sure that it is rejected because its digest isn't expected.
+	log := efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:                        []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		IncludeOSPresentFirmwareAppLaunch: efi.MakeGUID(0x821aca26, 0x29ea, 0x4993, 0x839f, [...]byte{0x59, 0x7f, 0xc0, 0x21, 0x70, 0x8d}),
+	})
+	clearFirstLaunchDevicePath(c, log)
+
+	err := s.testCheckBootManagerCodeMeasurements(c, &testCheckBootManagerCodeMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(log),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		images: []secboot_efi.Image{
+			&mockImage{contents: []byte("mock shim executable"), digest: shimDigestDefault},
+		},
+	})
+	c.Check(err, ErrorMatches, `log contains unexpected EV_EFI_BOOT_SERVICES_APPLICATION digest for OS-present application mock image .*`)
+}
+
+func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsBadWithPreOSAppWithEmptyDevicePath(c *C) {
+	// A pre-OS application without a device path must be rejected, because we don't
+	// know where it was loaded from.
+	log := efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:              []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		IncludeSysPrepAppLaunch: true,
+	})
+	clearFirstLaunchDevicePath(c, log)
+
+	err := s.testCheckBootManagerCodeMeasurements(c, &testCheckBootManagerCodeMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(log),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+	})
+	c.Check(err, ErrorMatches, `encountered pre-OS EV_EFI_BOOT_SERVICES_APPLICATION event for  when no sysprep applications are expected`)
 }
 
 func (s *pcr4Suite) TestCheckBootManagerCodeMeasurementsBadWithUnexpectedSysprepApp2(c *C) {

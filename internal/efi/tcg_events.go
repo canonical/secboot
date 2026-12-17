@@ -20,7 +20,6 @@
 package efi
 
 import (
-	"errors"
 	"fmt"
 
 	efi "github.com/canonical/go-efilib"
@@ -43,7 +42,8 @@ func IsVendorEventType(t tcglog.EventType) bool {
 }
 
 // IsLaunchedFromFirmwareVolume indicates that the supplied event is associated
-// with an image launch from a firmware volume.
+// with an image launch from a firmware volume. It returns false if the event has
+// an empty device path.
 func IsLaunchedFromFirmwareVolume(ev *tcglog.Event) (yes bool, err error) {
 	// The caller should check this.
 	switch ev.EventType {
@@ -59,7 +59,11 @@ func IsLaunchedFromFirmwareVolume(ev *tcglog.Event) (yes bool, err error) {
 	}
 
 	if len(data.DevicePath) == 0 {
-		return false, errors.New("empty device path")
+		// Some firmware (eg, Dell Precision 5820 Tower, BIOS 2.53.0) measures images
+		// without a device path. We can't tell where these came from, so don't treat
+		// them as being launched from a firmware volume, because callers trust or
+		// ignore those.
+		return false, nil
 	}
 
 	return data.DevicePath[0].CompoundType() == efi.DevicePathNodeFwVolType, nil

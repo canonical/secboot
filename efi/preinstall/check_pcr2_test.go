@@ -104,6 +104,37 @@ func (s *pcr2Suite) TestCheckDriversAndAppsMeasurementsGoodOptionROMPresent(c *C
 	c.Check(err, IsNil)
 }
 
+func (s *pcr2Suite) TestCheckDriversAndAppsMeasurementsGoodDriverWithEmptyDevicePath(c *C) {
+	// A driver without a device path must be reported as an addon driver.
+	log := efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:          []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		IncludeDriverLaunch: true,
+	})
+	for _, ev := range log.Events {
+		if ev.PCRIndex != internal_efi.DriversAndAppsPCR || ev.EventType != tcglog.EventTypeEFIBootServicesDriver {
+			continue
+		}
+		data, ok := ev.Data.(*tcglog.EFIImageLoadEvent)
+		c.Assert(ok, testutil.IsTrue)
+		data.DevicePath = nil
+	}
+
+	err := s.testCheckDriversAndAppsMeasurements(c, &testCheckDriversAndAppsMeasurementsParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{}),
+			efitest.WithLog(log),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		expectedResult: []*LoadedImageInfo{
+			{
+				DigestAlg: tpm2.HashAlgorithmSHA256,
+				Digest:    testutil.DecodeHexString(c, "1e94aaed2ad59a4409f3230dca2ad8c03ef8e3fde77cc47dc7b81bb8b242f3e6"),
+			},
+		},
+	})
+	c.Check(err, IsNil)
+}
+
 func (s *pcr2Suite) TestCheckDriversAndAppsMeasurementsGoodDriverPresent(c *C) {
 	path := efi.DevicePath{
 		&efi.ACPIDevicePathNode{
