@@ -24,6 +24,7 @@ import (
 	"crypto"
 	_ "embed"
 	"encoding/binary"
+	"errors"
 	"io"
 
 	efi "github.com/canonical/go-efilib"
@@ -59,6 +60,35 @@ type bytesHashData []byte
 
 func (d bytesHashData) Write(w io.Writer) error {
 	_, err := w.Write(d)
+	return err
+}
+
+// BootGuardSCRTMEventData is the data of the event that is added to the log with
+// [LogOptions.IncludeBootGuardSCRTMEvent]. It is the NULL terminated UTF-16LE string
+// "Boot Guard Measured S-CRTM".
+var BootGuardSCRTMEventData = testutil.MustDecodeHexString("42006f006f00740020004700750061007200640020004d00650061007300750072006500640020" +
+	"0053002d004300520054004d000000")
+
+// InvalidEventData corresponds to event data that could not be decoded. Like the
+// equivalent in tcglog-parser, it implements the error interface and retains the
+// original data.
+type InvalidEventData struct {
+	data []byte
+	err  error
+}
+
+// NewInvalidEventData returns a new InvalidEventData.
+func NewInvalidEventData(data []byte, err error) *InvalidEventData {
+	return &InvalidEventData{data: data, err: err}
+}
+
+func (d *InvalidEventData) String() string { return "Invalid event data: " + d.err.Error() }
+func (d *InvalidEventData) Bytes() []byte  { return d.data }
+func (d *InvalidEventData) Error() string  { return d.err.Error() }
+func (d *InvalidEventData) Unwrap() error  { return d.err }
+
+func (d *InvalidEventData) Write(w io.Writer) error {
+	_, err := w.Write(d.data)
 	return err
 }
 
@@ -191,6 +221,7 @@ type LogOptions struct {
 	NoSBAT                            bool                            // omit the SbatLevel measurement to mimic older versions of shim
 	PreOSVerificationUsesDigests      crypto.Hash                     // Whether Driver or SysPrep launches are verified using a digest
 	DisableDeployedMode               bool                            // Whether deployed/audit modes are disabled and we have UEFI 2.5
+	IncludeBootGuardSCRTMEvent        bool                            // include the non-standard Boot Guard EV_EFI_VARIABLE_DRIVER_CONFIG event in PCR7, before the S-CRTM contents
 }
 
 // NewLog creates a mock TCG log for testing. The log will look like a standard
@@ -233,6 +264,14 @@ func NewLog(c *C, opts *LogOptions) *tcglog.Log {
 			ev.Digests[alg] = make(tpm2.Digest, alg.Size())
 		}
 		builder.events = append(builder.events, ev)
+	}
+
+	if opts.IncludeBootGuardSCRTMEvent {
+		// The digest isn't a digest of the event data.
+		builder.hashLogExtendEvent(c, bytesHashData("mock Boot Guard S-CRTM"), &logEvent{
+			pcrIndex:  7,
+			eventType: tcglog.EventTypeEFIVariableDriverConfig,
+			data:      NewInvalidEventData(BootGuardSCRTMEventData, errors.New("unexpected EOF"))})
 	}
 
 	// Mock S-CRTM measurements

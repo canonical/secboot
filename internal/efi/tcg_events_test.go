@@ -26,6 +26,7 @@ import (
 	efi "github.com/canonical/go-efilib"
 	"github.com/canonical/tcglog-parser"
 	. "github.com/snapcore/secboot/internal/efi"
+	"github.com/snapcore/secboot/internal/efitest"
 	"github.com/snapcore/secboot/internal/testutil"
 
 	. "gopkg.in/check.v1"
@@ -135,4 +136,45 @@ func (s *tcgEventsSuite) TestIsLaunchedFromFirmwareVolumeErrEmptyPath(c *C) {
 		Data:      &tcglog.EFIImageLoadEvent{},
 	})
 	c.Check(err, ErrorMatches, `empty device path`)
+}
+
+func (s *tcgEventsSuite) TestIsBootGuardSCRTMDriverConfigEvent(c *C) {
+	c.Check(IsBootGuardSCRTMDriverConfigEvent(&tcglog.Event{
+		PCRIndex:  SecureBootPolicyPCR,
+		EventType: tcglog.EventTypeEFIVariableDriverConfig,
+		Data:      efitest.NewInvalidEventData(efitest.BootGuardSCRTMEventData, errors.New("some error")),
+	}), testutil.IsTrue)
+}
+
+func (s *tcgEventsSuite) TestIsBootGuardSCRTMDriverConfigEventWrongPCR(c *C) {
+	c.Check(IsBootGuardSCRTMDriverConfigEvent(&tcglog.Event{
+		PCRIndex:  0,
+		EventType: tcglog.EventTypeEFIVariableDriverConfig,
+		Data:      efitest.NewInvalidEventData(efitest.BootGuardSCRTMEventData, errors.New("some error")),
+	}), testutil.IsFalse)
+}
+
+func (s *tcgEventsSuite) TestIsBootGuardSCRTMDriverConfigEventWrongType(c *C) {
+	c.Check(IsBootGuardSCRTMDriverConfigEvent(&tcglog.Event{
+		PCRIndex:  SecureBootPolicyPCR,
+		EventType: tcglog.EventTypeEFIAction,
+		Data:      efitest.NewInvalidEventData(efitest.BootGuardSCRTMEventData, errors.New("some error")),
+	}), testutil.IsFalse)
+}
+
+func (s *tcgEventsSuite) TestIsBootGuardSCRTMDriverConfigEventValidVariable(c *C) {
+	// A real variable measurement must never match.
+	c.Check(IsBootGuardSCRTMDriverConfigEvent(&tcglog.Event{
+		PCRIndex:  SecureBootPolicyPCR,
+		EventType: tcglog.EventTypeEFIVariableDriverConfig,
+		Data:      &tcglog.EFIVariableData{VariableName: efi.GlobalVariable, UnicodeName: "SecureBoot", VariableData: []byte{1}},
+	}), testutil.IsFalse)
+}
+
+func (s *tcgEventsSuite) TestIsBootGuardSCRTMDriverConfigEventOtherInvalidData(c *C) {
+	c.Check(IsBootGuardSCRTMDriverConfigEvent(&tcglog.Event{
+		PCRIndex:  SecureBootPolicyPCR,
+		EventType: tcglog.EventTypeEFIVariableDriverConfig,
+		Data:      efitest.NewInvalidEventData(efitest.BootGuardSCRTMEventData[:52], errors.New("some error")),
+	}), testutil.IsFalse)
 }
