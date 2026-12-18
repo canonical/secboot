@@ -592,3 +592,21 @@ func (s *profileSuite) TestWithAutoTCGPCRInvalidSecureBootMode(c *C) {
 		},
 	})
 }
+
+func (s *profileSuite) TestWithAutoTCGPCRProfilePreservesAMDTSMEState(c *C) {
+	for _, tt := range []struct {
+		jsonField string
+		value     any
+	}{
+		{"", nil},
+		{`,"amd-tsme-enabled":false`, false},
+		{`,"amd-tsme-enabled":true`, true},
+	} {
+		var result CheckResult
+		c.Assert(json.Unmarshal([]byte(`{"pcr-alg":"sha256","flags":[]`+tt.jsonField+`}`), &result), IsNil)
+		visitor := &mockPcrProfileOptionVisitor{imageLoadParams: []internal_efi.LoadParams{{}}}
+		c.Assert(WithAutoTCGPCRProfile(&result, PCRProfileOptionsDefault).ApplyOptionTo(visitor), IsNil)
+		c.Assert(visitor.imageLoadParams, HasLen, 1)
+		c.Check(visitor.imageLoadParams[0]["amd_tsme_enabled"], Equals, tt.value)
+	}
+}

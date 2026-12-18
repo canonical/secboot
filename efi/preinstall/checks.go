@@ -330,6 +330,7 @@ func RunChecks(ctx context.Context, flags CheckFlags, loadedImages []secboot_efi
 				}
 			}
 		}
+		result.amdTSMEEnabled = detectAMDTSMEStatus(runChecksEnv)
 		if fwIntegrity == platformFirmwareIntegrityMeasured {
 			result.Flags |= RequireLockToPlatformFirmware
 		}

@@ -436,3 +436,19 @@ EFI based TPM protected FDE test support results:
     across more than one line
 `)
 }
+
+func (s *resultSuite) TestAMDTSMEStateJSONRoundTrip(c *C) {
+	for _, state := range []string{"", "false", "true"} {
+		var result CheckResult
+		input := `{"pcr-alg":"sha256","flags":[]}`
+		if state != "" {
+			input = fmt.Sprintf(`{"pcr-alg":"sha256","flags":[],"amd-tsme-enabled":%s}`, state)
+		}
+		c.Assert(json.Unmarshal([]byte(input), &result), IsNil)
+		b, err := json.Marshal(&result)
+		c.Assert(err, IsNil)
+		var fields map[string]json.RawMessage
+		c.Assert(json.Unmarshal(b, &fields), IsNil)
+		c.Check(string(fields["amd-tsme-enabled"]), Equals, state)
+	}
+}
