@@ -158,6 +158,33 @@ func (b *storageContainerBackend) ProbeActivated(ctx context.Context, path strin
 	return nil, nil
 }
 
+// NewOnlineReencryption implements [secboot.StorageContainerBackend.NewOnlineReencryption].
+func (b *storageContainerBackend) NewOnlineReencryption(activeName string) (secboot.Reencryption, error) {
+	// Get the source path.
+	status, err := internal_luks2.ReadCryptsetupStatus(activeName)
+	if err != nil {
+		// This backend cannot manage this active name.
+		return nil, err
+	}
+	if status.CryptsetupType != internal_luks2.CryptsetupTypeLUKS2 {
+		// The dm name is not a LUKS2 device
+		return nil, fmt.Errorf("not a luks2 device (%v)", status.CryptsetupType)
+	}
+	if len(status.Device) == 0 {
+		return nil, fmt.Errorf("cannot get device of cryptsetup active name")
+	}
+	if internal_luks2.DetectCryptsetupFeatures()&internal_luks2.FeatureReencrypt == 0 {
+		return nil, fmt.Errorf("luks2 backend is missing the reencryption feature")
+	}
+
+	reencryption := reencryptionImpl{
+		sourcePath:   status.Device,
+		dmActiveName: activeName,
+	}
+
+	return reencryption, nil
+}
+
 func init() {
 	secboot.RegisterStorageContainerBackend(storageContainerBackendName, newStorageContainerBackend())
 }
