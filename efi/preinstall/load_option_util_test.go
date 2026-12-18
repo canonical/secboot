@@ -596,8 +596,11 @@ func (s *loadOptionUtilSuite) TestIsLaunchedFromLoadOptionEmptyDevicePath(c *C) 
 		},
 	}
 
-	_, err := IsLaunchedFromLoadOption(ev, opt)
-	c.Check(err, ErrorMatches, `event has empty device path`)
+	// Images without a device path (seen on some Dell firmware) can't be
+	// matched to a load option.
+	yes, err := IsLaunchedFromLoadOption(ev, opt)
+	c.Check(err, IsNil)
+	c.Check(yes, testutil.IsFalse)
 }
 
 func (s *loadOptionUtilSuite) TestMatchLaunchToLoadOption(c *C) {

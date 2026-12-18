@@ -179,7 +179,7 @@ func (s *absoluteSuite) TestIsAbsoluteAgentLaunchErrInvalidEventData(c *C) {
 	c.Check(err, ErrorMatches, `EV_EFI_BOOT_SERVICES_APPLICATION event has wrong data format: unexpected EOF`)
 }
 
-func (s *absoluteSuite) TestIsAbsoluteAgentLaunchErrEmptyDevicePath(c *C) {
+func (s *absoluteSuite) TestIsAbsoluteAgentLaunchEmptyDevicePath(c *C) {
 	ev := &tcglog.Event{
 		PCRIndex:  4,
 		EventType: tcglog.EventTypeEFIBootServicesApplication,
@@ -187,8 +187,10 @@ func (s *absoluteSuite) TestIsAbsoluteAgentLaunchErrEmptyDevicePath(c *C) {
 			DevicePath: efi.DevicePath{},
 		},
 	}
-	_, err := IsAbsoluteAgentLaunch(ev)
-	c.Check(err, ErrorMatches, `EV_EFI_BOOT_SERVICES_APPLICATION event has empty device path`)
+	// An image without a device path can't be identified as Absolute.
+	isAbsolute, err := IsAbsoluteAgentLaunch(ev)
+	c.Check(err, IsNil)
+	c.Check(isAbsolute, testutil.IsFalse)
 }
 
 func (s *absoluteSuite) TestIsAbsoluteAgentLaunchErrWrongFvDevicePathLength(c *C) {
