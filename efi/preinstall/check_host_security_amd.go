@@ -45,14 +45,42 @@ func readAMDPSPBooleanAttribute(dev internal_efi.SysfsDevice, name string) (bool
 	return strconv.ParseBool(string(bytes.TrimSuffix(data, []byte("\n"))))
 }
 
-func checkHostSecurityAMDPSP(env internal_efi.HostEnvironment) (platformFirmwareIntegrityConfig, error) {
-	// Enumerate the PCI devices that are bound to the ccp driver.
-	devices, err := env.EnumerateDevices(&netlink.RuleDefinition{
-		Env: map[string]string{
-			"SUBSYSTEM": "pci",
-			"DRIVER":    "ccp",
-		},
+func enumerateAMDPSPDevices(env internal_efi.HostEnvironment) ([]internal_efi.SysfsDevice, error) {
+	return env.EnumerateDevices(&netlink.RuleDefinition{
+		Env: map[string]string{"SUBSYSTEM": "pci", "DRIVER": "ccp"},
 	})
+}
+
+// detectAMDTSMEStatus collects optional profile input, not a platform
+// eligibility check. An unavailable or ambiguous status remains unknown.
+func detectAMDTSMEStatus(env internal_efi.HostEnvironment) *bool {
+	if runtimeGOARCH != "amd64" {
+		return nil
+	}
+	vendor, err := determineCPUVendor(env)
+	if err != nil || vendor != cpuVendorAMD {
+		return nil
+	}
+	devices, err := enumerateAMDPSPDevices(env)
+	if err != nil {
+		return nil
+	}
+	var status *bool
+	for _, device := range devices {
+		enabled, err := readAMDPSPBooleanAttribute(device, "tsme_status")
+		if errors.Is(err, internal_efi.ErrNoDeviceAttribute) {
+			continue
+		}
+		if err != nil || (status != nil && *status != enabled) {
+			return nil
+		}
+		status = &enabled
+	}
+	return status
+}
+
+func checkHostSecurityAMDPSP(env internal_efi.HostEnvironment) (platformFirmwareIntegrityConfig, error) {
+	devices, err := enumerateAMDPSPDevices(env)
 	if err != nil {
 		return platformFirmwareIntegrityNone, fmt.Errorf("cannot obtain PCI devices that are bound to the ccp driver: %w", err)
 	}

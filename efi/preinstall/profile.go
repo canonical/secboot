@@ -495,6 +495,11 @@ func (o *pcrProfileAutoSetPcrsOption) ApplyOptionTo(visitor internal_efi.PCRProf
 			return fmt.Errorf("cannot add PCR profile option %d: %w", i, err)
 		}
 	}
+	if enabled := o.result.amdTSMEEnabled; enabled != nil {
+		if err := secboot_efi.WithAMDTSMEEnabled(*enabled).ApplyOptionTo(visitor); err != nil {
+			return fmt.Errorf("cannot add AMD TSME profile option: %w", err)
+		}
+	}
 	if _, permitted := o.result.AcceptedErrors[ErrorKindInsufficientDMAProtection]; permitted {
 		if err := secboot_efi.WithAllowInsufficientDmaProtection().ApplyOptionTo(visitor); err != nil {
 			return fmt.Errorf("cannot add DMA allow insufficient protection profile option: %w", err)
