@@ -496,6 +496,10 @@ func (t *tcglogPhaseTracker) processEvent(ev *tcglog.Event) (phase tcglogPhase, 
 			// the data for the separator should have indicated the error, which is caught above.
 			// If we get here then this is a normal EV_SEPARATOR event.
 			return 0, fmt.Errorf("unexpected normal EV_SEPARATOR event in PCR %d", ev.PCRIndex)
+		case internal_efi.IsBootGuardSCRTMDriverConfigEvent(ev):
+			// Some firmware measures this non-standard Boot Guard event before the
+			// secure boot configuration. It doesn't signal the beginning of the secure
+			// boot config measurements.
 		case ev.PCRIndex == internal_efi.SecureBootPolicyPCR && ev.EventType == tcglog.EventTypeEFIVariableDriverConfig:
 			// A EV_EFI_VARIABLE_DRIVER_CONFIG event in PCR7 signals the beginning of the
 			// secure boot config measurements.

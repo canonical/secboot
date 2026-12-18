@@ -432,6 +432,7 @@ func checkSecureBootPolicyMeasurementsAndObtainAuthorities(ctx context.Context, 
 		db                 efi.SignatureDatabase // The authorized signature database from the TCG log.
 		measuredSignatures tpm2.DigestList       // The verification event digests measured by the firmware
 		seenIBLLoadEvent   bool                  // Whether we've seen the launch event for the OS initial boot loader
+		seenBootGuardSCRTM bool                  // Whether we've seen the non-standard Boot Guard S-CRTM event
 	)
 
 	phaseTracker := newTcgLogPhaseTracker()
@@ -487,6 +488,11 @@ NextEvent:
 				switch {
 				case internal_efi.IsVendorEventType(ev.EventType):
 					// ok
+				case internal_efi.IsBootGuardSCRTMDriverConfigEvent(ev) && !seenBootGuardSCRTM:
+					// Non-standard Boot Guard event that some firmware measures before the
+					// secure boot configuration. WithSecureBootPolicyProfile() copies its
+					// digest from the log. Only permit it once.
+					seenBootGuardSCRTM = true
 				default:
 					return nil, fmt.Errorf("unexpected %v event %q before config", ev.EventType, ev.Data)
 				}

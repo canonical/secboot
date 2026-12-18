@@ -148,6 +148,11 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 	// EV_EFI_ACTION event in the profile if it is present.
 	includeThunderboltSecurityLevel0 := boolParamOrFalse(ctx.Params(), includeThunderboltSecurityLevel0ParamKey)
 
+	// seenBootGuardSCRTMEvent indicates that we've already copied the non-standard
+	// Boot Guard EV_EFI_VARIABLE_DRIVER_CONFIG event from the log (see
+	// internal_efi.IsBootGuardSCRTMDriverConfigEvent).
+	seenBootGuardSCRTMEvent := false
+
 	// Wind the log forward to the first EV_EFI_VARIABLE_DRIVER_CONFIG event, including
 	// any EV_EFI_ACTION "DMA Protection Disabled" measurement before this in the target
 	// profile, if this measurement is encountered and the supplied options permit it.
@@ -163,6 +168,19 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 
 		if e.PCRIndex != internal_efi.SecureBootPolicyPCR {
 			// we don't care about this event.
+			continue
+		}
+
+		if internal_efi.IsBootGuardSCRTMDriverConfigEvent(e) {
+			// Some firmware measures this to PCR7 before the secure boot configuration,
+			// with a digest that isn't a digest of the event data. Copy the measured
+			// digest from the log, as we do for vendor defined events. Only permit this
+			// once.
+			if seenBootGuardSCRTMEvent {
+				return errors.New("unexpected second Boot Guard S-CRTM EV_EFI_VARIABLE_DRIVER_CONFIG event in log")
+			}
+			seenBootGuardSCRTMEvent = true
+			ctx.ExtendPCR(internal_efi.SecureBootPolicyPCR, e.Digests[ctx.PCRAlg()])
 			continue
 		}
 
