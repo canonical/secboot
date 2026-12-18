@@ -217,3 +217,51 @@ func (s *fwLoadHandlerSuite) TestAMDTSMERejectsPCR7DuplicateAcrossPhases(c *C) {
 	c.Check(NewFwLoadHandler(log).MeasureImageStart(ctx), ErrorMatches,
 		"cannot measure secure boot policy: duplicate AMD TSME configuration event")
 }
+
+// The X89 01.05.07 log in canonical/secboot#556 (issuecomment-5562696494)
+// contains only the separator and the enabled TSME event in PCR2. The
+// disabled case is modeled from AmdPspDxeV2StxH, not a hardware capture.
+func (s *fwLoadHandlerSuite) TestAMDTSMEReadyToBoot(c *C) {
+	for _, enabled := range []bool{true, false} {
+		c.Logf("enabled=%v", enabled)
+		log, _, marker := newDriversAndAppsTransitionLog(c, false, internal_efi.SecureBootPolicyPCR, tcglog.EventTypeEFIVariableAuthority)
+		if enabled {
+			insertTSMEEvents(log, marker, tsmeEvent(2, 1))
+		} else {
+			insertTSMEEvents(log, marker, tsmeEvent(2, 0), tsmeEvent(7, 0))
+		}
+		ctx := tsmeProfileContextForPCRs(c, &enabled, 2, 7)
+		c.Assert(NewFwLoadHandler(log).MeasureImageStart(ctx), IsNil)
+		var pcr2 [sha256.Size]byte
+		var pcr7Last []byte
+		for _, ev := range ctx.events {
+			if ev.eventType != mockPcrBranchExtendEvent {
+				continue
+			}
+			switch ev.pcr {
+			case 2:
+				pcr2 = sha256.Sum256(append(pcr2[:], ev.digest...))
+			case 7:
+				pcr7Last = ev.digest
+			}
+		}
+		if enabled {
+			c.Check(fmt.Sprintf("%x", pcr2), Equals, "6bdc358557e907a46d73add07d25754d7b319ec909c60490ae1514d73f8b2040")
+			separator := sha256.Sum256([]byte{0, 0, 0, 0})
+			c.Check(pcr7Last, DeepEquals, separator[:])
+		} else {
+			off := sha256.Sum256([]byte{0})
+			c.Check(pcr7Last, DeepEquals, off[:])
+			c.Check(fmt.Sprintf("%x", pcr2), Equals, "ed583afbce673c591458ec0a675bdb579dd685927f18cbd703f844027aa00172")
+		}
+	}
+}
+
+func (s *fwLoadHandlerSuite) TestAMDTSMERejectsDuplicateAcrossPCR2Separator(c *C) {
+	log, separator, marker := newDriversAndAppsTransitionLog(c, false, internal_efi.SecureBootPolicyPCR, tcglog.EventTypeEFIVariableAuthority)
+	insertTSMEEvents(log, marker, tsmeEvent(2, 1))
+	insertTSMEEvents(log, separator, tsmeEvent(2, 1))
+	enabled := true
+	c.Check(NewFwLoadHandler(log).MeasureImageStart(tsmeProfileContext(c, 2, &enabled)), ErrorMatches,
+		"cannot measure drivers and apps: duplicate AMD TSME configuration event")
+}
