@@ -81,10 +81,15 @@ func toHfstsRegistersCsme11(regs hfstsRegisters) hfstsRegistersCsme11 {
 }
 
 const (
-	// hfsts1Csme11MfgMode indicates that the system is in manufacturing mode. Note that
-	// fwupd and coreboot refer to this bit as manufacturing mode whilst slimbootloader refers
-	// to this as SPI protection mode. Based on this and the comments in coreboot, this bit
-	// is set when the SPI flash descriptor is locked.
+	// hfsts1Csme11MfgMode is HFSTS1 bit 4. Intel repurposed this bit between CSME
+	// versions:
+	//   - CSME 11 to 15: "manufacturing mode". It is set if the ME has not been
+	//     closed at End of Manufacturing (EOM). fwupd and coreboot call it mfg_mode.
+	//   - CSME 16 onwards: "SPI protection mode". It is set if the SPI flash
+	//     descriptor is unprotected, ie, the host can write to it. slimbootloader
+	//     calls it SpiProtectionMode ("0 - Protected; 1 - UnProtected").
+	// Either way, a set bit means that the platform has not been locked down for
+	// production.
 	hfsts1Csme11MfgMode hfsts1Csme11 = 1 << 4
 
 	hfsts6Csme11ForceBootPolicy        hfsts6Csme11 = 1 << 0
@@ -102,9 +107,33 @@ const (
 	errorEnforcementPolicyCsme11ShutdownNow    errorEnforcementPolicyCsme11 = 3 // fwupd defines this as 2, which I think is wrong.
 )
 
-func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool {
-	// This is based on the checks from
+// isInManufacturingModeCSME11 returns true if the system appears to be in manufacturing mode.
+// If skipMfgLockCheck is true, the HFSTS6 manufacturing variables lock bit isn't checked on
+// CSME 16 onwards.
+func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11, skipMfgLockCheck bool) bool {
+	// These checks are based on fwupd, see
+	// https://github.com/fwupd/fwupd/blob/c0791aa9d8fb305a21b09179ba86f3129bdecd41/libfwupdplugin/fu-intel-me-device.c
+	//
+	// - HFSTS1 bit 4 is set (see hfsts1Csme11MfgMode): this corresponds to fwupd's
+	//   org.fwupd.hsi.Mei.ManufacturingMode attribute.
+	// - HFSTS6 bit 30 (FPF SOC configuration lock) is clear (CSME 14 onwards): the
+	//   field programmable fuses haven't been burned and locked. This corresponds to
+	//   fwupd's org.fwupd.hsi.IntelBootguard.Otp attribute.
+	//
+	// The check for HFSTS6 bit 21 (manufacturing variables lock) on CSME 16 onwards
+	// is not one that fwupd makes. fwupd used to check it for CSME 18, but dropped it in
+	// https://github.com/fwupd/fwupd/pull/8318. It comes from coreboot's
+	// is_manufacturing_mode(), see
 	// https://github.com/coreboot/coreboot/blob/eb5bdf06b92534b6f66f612297a4ccb69008b4ac/src/soc/intel/common/block/cse/cse_spec.c#L15
+	// coreboot only uses that function to log whether the platform is in manufacturing
+	// mode, so it is not an authoritative source for this check.
+	//
+	// Platforms that use Intel's Flexible EOM can legitimately ship with this bit clear,
+	// in which case CSME doesn't lock the OEM configuration variables. Instead, this relies
+	// on the platform vendor protecting them by other means. That is an assurance from the
+	// vendor and is not something that we can verify, so the caller must only set
+	// skipMfgLockCheck for platforms where the vendor has given that assurance (see
+	// isLenovoPlatform). See https://github.com/canonical/secboot/issues/572.
 	if regs.Hfsts1&hfsts1Csme11MfgMode > 0 {
 		return true
 	}
@@ -113,7 +142,7 @@ func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool
 			return true
 		}
 	}
-	if vers.Major > 15 {
+	if vers.Major > 15 && !skipMfgLockCheck {
 		if regs.Hfsts6&hfsts6Csme11MfgLock == 0 {
 			return true
 		}
@@ -122,12 +151,13 @@ func isInManufacturingModeCSME11(vers meVersion, regs hfstsRegistersCsme11) bool
 }
 
 // checkHostSecurityIntelBootGuardCSME11 checks the BootGuard configuration CSME versions 11 to 17.
-func checkHostSecurityIntelBootGuardCSME11(vers meVersion, regs hfstsRegistersCsme11) error {
+// See isInManufacturingModeCSME11 for the meaning of skipMfgLockCheck.
+func checkHostSecurityIntelBootGuardCSME11(vers meVersion, regs hfstsRegistersCsme11, skipMfgLockCheck bool) error {
 	// These checks are based on the HSI checks performed in the pci-mei
 	// plugin in fwupd.
 
 	// Make sure that the system is not in manufacturing mode.
-	if isInManufacturingModeCSME11(vers, regs) {
+	if isInManufacturingModeCSME11(vers, regs, skipMfgLockCheck) {
 		return &NoHardwareRootOfTrustError{errors.New("system is in manufacturing mode")}
 	}
 

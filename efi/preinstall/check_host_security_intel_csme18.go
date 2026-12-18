@@ -44,6 +44,9 @@ func (reg hfsts5Csme18) btgProfile() btgProfile {
 }
 
 const (
+	// hfsts1Csme18SPIProtectionMode is HFSTS1 bit 4. It is set if the SPI flash
+	// descriptor is unprotected. On CSME 11 to 15 the same bit meant "manufacturing
+	// mode", see hfsts1Csme11MfgMode.
 	hfsts1Csme18SPIProtectionMode hfsts1Csme18 = 1 << 4
 
 	hfsts5Csme18BtgProfileValid hfsts5Csme18 = 1 << 1
@@ -71,14 +74,18 @@ func toHfstsRegistersCsme18(regs hfstsRegisters) hfstsRegistersCsme18 {
 	}
 }
 
-func isInManufacturingModeCSME18(regs hfstsRegistersCsme18) bool {
-	// This is based on the checks from
-	// https://github.com/coreboot/coreboot/blob/eb5bdf06b92534b6f66f612297a4ccb69008b4ac/src/soc/intel/common/block/cse/cse_spec.c#L15
+// isInManufacturingModeCSME18 returns true if the system appears to be in manufacturing mode.
+// If skipMfgLockCheck is true, the HFSTS6 manufacturing variables lock bit isn't checked.
+func isInManufacturingModeCSME18(regs hfstsRegistersCsme18, skipMfgLockCheck bool) bool {
+	// These checks are the same as for CSME 11 onwards, see isInManufacturingModeCSME11,
+	// including the rationale for skipMfgLockCheck.
 	if regs.Hfsts1&hfsts1Csme18SPIProtectionMode > 0 {
 		return true
 	}
-	if regs.Hfsts6&hfsts6Csme18MfgLock == 0 {
-		return true
+	if !skipMfgLockCheck {
+		if regs.Hfsts6&hfsts6Csme18MfgLock == 0 {
+			return true
+		}
 	}
 	if regs.Hfsts6&hfsts6Csme18FPFSOCLock == 0 {
 		return true
@@ -87,12 +94,13 @@ func isInManufacturingModeCSME18(regs hfstsRegistersCsme18) bool {
 }
 
 // checkHostSecurityIntelBootGuardCSME18 checks the BootGuard configuration CSME versions 18 onwards.
-func checkHostSecurityIntelBootGuardCSME18(regs hfstsRegistersCsme18) error {
+// See isInManufacturingModeCSME11 for the meaning of skipMfgLockCheck.
+func checkHostSecurityIntelBootGuardCSME18(regs hfstsRegistersCsme18, skipMfgLockCheck bool) error {
 	// These checks are based on the HSI checks performed in the pci-mei
 	// plugin in fwupd.
 
 	// Make sure that the system is not in manufacturing mode.
-	if isInManufacturingModeCSME18(regs) {
+	if isInManufacturingModeCSME18(regs, skipMfgLockCheck) {
 		return &NoHardwareRootOfTrustError{errors.New("system is in manufacturing mode")}
 	}
 
