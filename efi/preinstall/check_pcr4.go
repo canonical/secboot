@@ -62,7 +62,9 @@ type bootManagerCodeResult struct {
 // event is expected to be an EV_SEPARATOR to signal the transition to OS-present. This function
 // considers any pre-OS EV_EFI_BOOT_SERVICES_APPLICATION events to be system preparation applications
 // unless they are loaded from SPI flash, and it will return information about these in the returned
-// result. If any pre-OS EV_EFI_BOOT_SERVICES_APPLICATION event is associated with Absolute, then this
+// result. The exception to this is firmware that loads the boot option image before the transition to
+// OS-present as well as after it (see internal_efi.FindPreOSBootOptionLaunch). The pre-OS launch is
+// permitted if its device path and digests match those of the IBL launch, which is verified below. If any pre-OS EV_EFI_BOOT_SERVICES_APPLICATION event is associated with Absolute, then this
 // is indicated separately in the returned result.
 //
 // The function expects the next event after the EV_SEPARATOR to be a EV_EFI_BOOT_SERVICES_APPLICATION
@@ -89,6 +91,8 @@ func checkBootManagerCodeMeasurements(ctx context.Context, env internal_efi.Host
 		return nil, fmt.Errorf("cannot read sysprep app load option variables: %w", err)
 	}
 
+	preOSBootOptionLaunch := internal_efi.FindPreOSBootOptionLaunch(log)
+
 	result = new(bootManagerCodeResult)
 
 	var (
@@ -98,7 +102,7 @@ func checkBootManagerCodeMeasurements(ctx context.Context, env internal_efi.Host
 
 	phaseTracker := newTcgLogPhaseTracker()
 NextEvent:
-	for _, ev := range log.Events {
+	for i, ev := range log.Events {
 		phase, err := phaseTracker.processEvent(ev)
 		if err != nil {
 			return nil, err
@@ -174,6 +178,16 @@ NextEvent:
 				// device path, if it's reachable from the OS. Although this also suffers from a similar
 				// variation of the issue described above - that path could have been updated between
 				// booting and now.
+
+				if preOSBootOptionLaunch != nil && i == preOSBootOptionLaunch.Index {
+					// Some firmware implementations load the image associated with the boot
+					// option before the transition to OS-present, and then measure it again
+					// after the transition. This is the first of these measurements, and its
+					// device path and digest match those of the initial boot loader launch,
+					// which is verified below. WithBootManagerCodeProfile predicts both
+					// measurements.
+					continue NextEvent
+				}
 
 				data, ok := ev.Data.(*tcglog.EFIImageLoadEvent)
 				if !ok {

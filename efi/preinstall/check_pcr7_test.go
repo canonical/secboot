@@ -1535,3 +1535,55 @@ func (s *pcr7Suite) TestCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesBad
 // - EV_EFI_VARIABLE_AUTHORITY containing a digest in OS-present
 // - EV_EFI_VARIABLE_AUTHORITY event has ESD with unrecognized ESL type
 // - Spurious events in PCR7 after measuring config with logs that don't terminate the config with a EV_SEPARATOR
+
+func (s *pcr7Suite) testCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesPreOSBootOptionLaunch(c *C, log *tcglog.Log) error {
+	return s.testCheckSecureBootPolicyMeasurementsAndObtainAuthorities(c, &testCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesParams{
+		env: efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithMockVars(efitest.MockVars{
+				{Name: "AuditMode", GUID: efi.GlobalVariable}:              &efitest.VarEntry{Attrs: efi.AttributeNonVolatile | efi.AttributeBootserviceAccess | efi.AttributeRuntimeAccess, Payload: []byte{0x0}},
+				{Name: "DeployedMode", GUID: efi.GlobalVariable}:           &efitest.VarEntry{Attrs: efi.AttributeNonVolatile | efi.AttributeBootserviceAccess | efi.AttributeRuntimeAccess, Payload: []byte{0x1}},
+				{Name: "SetupMode", GUID: efi.GlobalVariable}:              &efitest.VarEntry{Attrs: efi.AttributeBootserviceAccess | efi.AttributeRuntimeAccess, Payload: []byte{0x0}},
+				{Name: "OsIndicationsSupported", GUID: efi.GlobalVariable}: &efitest.VarEntry{Attrs: efi.AttributeBootserviceAccess | efi.AttributeRuntimeAccess, Payload: []byte{0x41, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}},
+			}.SetSecureBoot(true).SetPK(c, efitest.NewSignatureListX509(c, snakeoilCert, efi.MakeGUID(0x03f66fa4, 0x5eee, 0x479c, 0xa408, [...]uint8{0xc4, 0xdc, 0x0a, 0x33, 0xfc, 0xde})))),
+			efitest.WithLog(log),
+		),
+		pcrAlg: tpm2.HashAlgorithmSHA256,
+		iblImage: &mockImage{
+			signatures: []*efi.WinCertificateAuthenticode{
+				efitest.ReadWinCertificateAuthenticodeDetached(c, shimUbuntuSig4),
+			},
+			digest: shimDigestDefault,
+		},
+		expectedFlags: SecureBootPolicyResultFlags(0),
+		expectedUsedAuthorities: []*X509CertificateID{
+			NewX509CertificateID(testutil.ParseCertificate(c, msUefiCACert)),
+		},
+	})
+}
+
+func (s *pcr7Suite) TestCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesGoodPreOSBootOptionLaunch(c *C) {
+	// Test good result on firmware that loads the boot option image before the
+	// transition to OS-present as well as after it.
+	log := efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		PreOSBootOptionLaunch: true,
+	})
+	c.Check(s.testCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesPreOSBootOptionLaunch(c, log), IsNil)
+}
+
+func (s *pcr7Suite) TestCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesBadPreOSBootOptionLaunchVerificationDigest(c *C) {
+	// The verification event associated with a pre-OS launch of the boot option image is
+	// predicted rather than copied from the log, so its digest must be consistent with its
+	// event data.
+	log := efitest.NewLog(c, &efitest.LogOptions{
+		Algorithms:            []tpm2.HashAlgorithmId{tpm2.HashAlgorithmSHA256},
+		PreOSBootOptionLaunch: true,
+	})
+	launch := internal_efi.FindPreOSBootOptionLaunch(log)
+	c.Assert(launch, NotNil)
+	c.Assert(launch.VerificationEvent, NotNil)
+	launch.VerificationEvent.Digests[tpm2.HashAlgorithmSHA256] = make(tpm2.Digest, tpm2.HashAlgorithmSHA256.Size())
+
+	err := s.testCheckSecureBootPolicyMeasurementsAndObtainAuthoritiesPreOSBootOptionLaunch(c, log)
+	c.Check(err, ErrorMatches, `cannot handle EV_EFI_VARIABLE_AUTHORITY event in pre-OS phase: event data inconsistent with TPM_ALG_SHA256 event digest \(log digest:0x0+, expected digest:0x[[:xdigit:]]+\)`)
+}
