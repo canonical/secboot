@@ -81,6 +81,7 @@ var (
 	CalculateIntelMEFamily                                = calculateIntelMEFamily
 	CheckBootManagerCodeMeasurements                      = checkBootManagerCodeMeasurements
 	CheckHostSecurityAMDPSP                               = checkHostSecurityAMDPSP
+	DetectAMDTSMEStatus                                   = detectAMDTSMEStatus
 	CheckHostSecurityIntelBootGuard                       = checkHostSecurityIntelBootGuard
 	CheckHostSecurityIntelBootGuardCSME11                 = checkHostSecurityIntelBootGuardCSME11
 	CheckHostSecurityIntelBootGuardCSME18                 = checkHostSecurityIntelBootGuardCSME18

@@ -20,9 +20,12 @@
 package preinstall_test
 
 import (
+	"fmt"
+
 	. "gopkg.in/check.v1"
 
 	. "github.com/snapcore/secboot/efi/preinstall"
+	internal_efi "github.com/snapcore/secboot/internal/efi"
 	"github.com/snapcore/secboot/internal/efitest"
 )
 
@@ -161,4 +164,41 @@ func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPErrNoDebugLock(c *C) {
 	_, err := CheckHostSecurityAMDPSP(env)
 	c.Check(err, ErrorMatches, `no hardware root-of-trust properly configured: PSP debug lock is not enabled`)
 	c.Check(err, FitsTypeOf, &NoHardwareRootOfTrustError{})
+}
+
+func (s *hostSecurityAMDSuite) TestDetectAMDTSMEStatus(c *C) {
+	defer MockRuntimeGOARCH("amd64")()
+	for _, tt := range []struct {
+		vendor     string
+		attributes []string
+		want       string
+	}{
+		{"AuthenticAMD", []string{"1\n"}, "on"},
+		{"AuthenticAMD", []string{"0\n"}, "off"},
+		{"AuthenticAMD", []string{""}, "unknown"},
+		{"AuthenticAMD", []string{"invalid"}, "unknown"},
+		{"AuthenticAMD", []string{"0", "1"}, "unknown"},
+		{"GenuineIntel", []string{"1"}, "unknown"},
+	} {
+		var devices []internal_efi.SysfsDevice
+		for i, attr := range tt.attributes {
+			attrs := make(map[string][]byte)
+			if attr != "" {
+				attrs["tsme_status"] = []byte(attr)
+			}
+			devices = append(devices, efitest.NewMockSysfsDevice(fmt.Sprintf("/sys/devices/pci0000:00/0000:00:0%d.2", i), map[string]string{"DRIVER": "ccp"}, "pci", attrs, nil))
+		}
+		env := efitest.NewMockHostEnvironmentWithOpts(
+			efitest.WithSysfsDevices(devices...),
+			efitest.WithAMD64Environment(tt.vendor, 0x1a, nil, 0, nil),
+		)
+		got := "unknown"
+		if status := DetectAMDTSMEStatus(env); status != nil {
+			got = "off"
+			if *status {
+				got = "on"
+			}
+		}
+		c.Check(got, Equals, tt.want, Commentf("%v", tt))
+	}
 }

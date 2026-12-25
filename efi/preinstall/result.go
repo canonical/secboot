@@ -214,6 +214,7 @@ func (f CheckResultFlags) String() string {
 }
 
 type checkResultJSON struct {
+	AMDTSMEEnabled    *bool                         `json:"amd-tsme-enabled,omitempty"`
 	PCRAlg            hashAlgorithmId               `json:"pcr-alg"`
 	UsedSecureBootCAs []*X509CertificateID          `json:"used-secure-boot-cas"`
 	Flags             CheckResultFlags              `json:"flags"`
@@ -223,6 +224,9 @@ type checkResultJSON struct {
 // CheckResult is returned from [RunChecks] when it completes successfully.
 // It is JSON serializable, although some flags and fields are omitted.
 type CheckResult struct {
+	// nil means the state is unknown, including when reading older results.
+	amdTSMEEnabled *bool
+
 	PCRAlg tpm2.HashAlgorithmId // The optimum PCR algorithm.
 
 	// UsedSecureBootCAs indicates the CAs included in the firmware's authorized
@@ -249,6 +253,7 @@ type CheckResult struct {
 // MarshalJSON implements [json.Marshaler].
 func (r CheckResult) MarshalJSON() ([]byte, error) {
 	res := &checkResultJSON{
+		AMDTSMEEnabled:    r.amdTSMEEnabled,
 		PCRAlg:            hashAlgorithmId(r.PCRAlg),
 		UsedSecureBootCAs: r.UsedSecureBootCAs,
 		Flags:             r.Flags,
@@ -265,6 +270,7 @@ func (r *CheckResult) UnmarshalJSON(data []byte) error {
 	}
 
 	*r = CheckResult{
+		amdTSMEEnabled:    res.AMDTSMEEnabled,
 		PCRAlg:            tpm2.HashAlgorithmId(res.PCRAlg),
 		UsedSecureBootCAs: res.UsedSecureBootCAs,
 		Flags:             res.Flags,

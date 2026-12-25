@@ -90,7 +90,7 @@ func (h *fwLoadHandler) measureAuthorizedSignatureDb(ctx pcrBranchContext) error
 	return nil
 }
 
-func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error {
+func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext, tsme *amdTSMEExpectation) error {
 	// This hard-codes a profile that will only work on devices with secure boot enabled,
 	// deployed mode on (where UEFI >= 2.5), without a UEFI debugger enabled and which
 	// measure events in the correct order.
@@ -128,6 +128,7 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 	// measurement orders a bug.
 
 	events := h.log.Events
+	measuredAMDTSMEConfig := false
 
 	// allowInsfficientDMAProtection indicates that we should permit generating profiles
 	// that are compatible with PCR7 even if pre-boot DMA protection is disabled.
@@ -192,6 +193,14 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 			}
 			allowInsufficientDMAProtection = false // Only allow this event to appear once
 			allowThunderboltSecurityLevel0 = false // Also forbid this one
+		case e.EventType == amdTSMEEventType:
+			if measuredAMDTSMEConfig {
+				return errDuplicateAMDTSMEEvent
+			}
+			if err := tsme.extend(ctx, e); err != nil {
+				return err
+			}
+			measuredAMDTSMEConfig = true
 		case internal_efi.IsVendorEventType(e.EventType):
 			ctx.ExtendPCR(internal_efi.SecureBootPolicyPCR, e.Digests[ctx.PCRAlg()])
 		default:
@@ -259,6 +268,8 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 	foundOsPresent := false              // true when we enounter the first EV_SEPARATOR in PCRs 0-6.
 	measuredSecureBootSeparator := false // true when we encounter the EV_SEPARATOR in PCR7.
 	measuredPreOSVerification := false   // true when we encounter a EV_EFI_VARIABLE_AUTHORITY event.
+	measuredDBX := false
+	tsmeAfterConfig := false
 	for len(events) > 0 {
 		e := events[0]
 		events = events[1:]
@@ -295,6 +306,25 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 			// once we've encountered the first EV_EFI_VARIABLE_AUTHORITY event and
 			// we'll likely generate an invalid profile if we do. The preinstall
 			// checks will catch this.
+
+			if tsmeAfterConfig {
+				return errors.New("unexpected secure boot configuration after AMD TSME event")
+			}
+			if data, ok := e.Data.(*tcglog.EFIVariableData); ok && data.UnicodeName == Dbx.Name && data.VariableName == Dbx.GUID {
+				measuredDBX = true
+			}
+		case e.PCRIndex == internal_efi.SecureBootPolicyPCR && e.EventType == amdTSMEEventType:
+			if !measuredDBX {
+				return errors.New("unexpected AMD TSME event during secure boot configuration")
+			}
+			if measuredAMDTSMEConfig {
+				return errDuplicateAMDTSMEEvent
+			}
+			if err := tsme.extend(ctx, e); err != nil {
+				return err
+			}
+			measuredAMDTSMEConfig = true
+			tsmeAfterConfig = true
 		case e.PCRIndex == internal_efi.SecureBootPolicyPCR && e.EventType == tcglog.EventTypeEFIAction &&
 			(bytes.Equal(e.Data.Bytes(), []byte(dmaProtectionDisabled)) || bytes.Equal(e.Data.Bytes(), []byte(dmaProtectionDisabledNul))) &&
 			allowInsufficientDMAProtection:
@@ -369,6 +399,14 @@ func (h *fwLoadHandler) measureSecureBootPolicyPreOS(ctx pcrBranchContext) error
 		}
 
 		switch {
+		case e.EventType == amdTSMEEventType:
+			if measuredAMDTSMEConfig {
+				return errDuplicateAMDTSMEEvent
+			}
+			if err := tsme.extend(ctx, e); err != nil {
+				return err
+			}
+			measuredAMDTSMEConfig = true
 		case internal_efi.IsVendorEventType(e.EventType):
 			ctx.ExtendPCR(internal_efi.SecureBootPolicyPCR, e.Digests[ctx.PCRAlg()])
 		default:
@@ -422,12 +460,14 @@ func (h *fwLoadHandler) measurePlatformFirmware(ctx pcrBranchContext) error {
 	return errors.New("missing separator in log")
 }
 
-func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext) error {
+func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext, tsme *amdTSMEExpectation) error {
 	seenSeparator := false
+	measuredAMDTSMEConfig := false
 	for _, event := range h.log.Events {
 		if seenSeparator {
-			// The PCR2 separator begins the transition to OS-present. After it, reject
-			// any PCR2 event until we see a PCR7 authority or PCR4 application event.
+			// The PCR2 separator begins the transition to OS-present. After it,
+			// only a validated AMD TSME event is permitted in PCR2 before the
+			// first PCR7 authority or PCR4 application event.
 			// These events suggest an application launch is approaching, but do not
 			// prove that it is the OS loader. Stop checking the log after any of the
 			// two events was detected.
@@ -441,6 +481,16 @@ func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext) error {
 					return nil
 				}
 			case internal_efi.DriversAndAppsPCR:
+				if event.EventType == amdTSMEEventType {
+					if measuredAMDTSMEConfig {
+						return errDuplicateAMDTSMEEvent
+					}
+					if err := tsme.extend(ctx, event); err != nil {
+						return err
+					}
+					measuredAMDTSMEConfig = true
+					continue
+				}
 				return fmt.Errorf("unexpected post-separator event type %v in PCR %d", event.EventType, event.PCRIndex)
 			}
 			continue
@@ -454,6 +504,16 @@ func (h *fwLoadHandler) measureDriversAndApps(ctx pcrBranchContext) error {
 				return err
 			}
 			seenSeparator = true
+			continue
+		}
+		if event.EventType == amdTSMEEventType {
+			if measuredAMDTSMEConfig {
+				return errDuplicateAMDTSMEEvent
+			}
+			if err := tsme.extend(ctx, event); err != nil {
+				return err
+			}
+			measuredAMDTSMEConfig = true
 			continue
 		}
 		ctx.ExtendPCR(internal_efi.DriversAndAppsPCR, event.Digests[ctx.PCRAlg()])
@@ -580,8 +640,13 @@ func (h *fwLoadHandler) MeasureImageStart(ctx pcrBranchContext) error {
 			return fmt.Errorf("cannot measure platform firmware: %w", err)
 		}
 	}
+
+	var tsme *amdTSMEExpectation
+	if ctx.PCRs().Contains(internal_efi.DriversAndAppsPCR) || ctx.PCRs().Contains(internal_efi.SecureBootPolicyPCR) {
+		tsme = newAMDTSMEExpectation(ctx.Params(), ctx.PCRAlg())
+	}
 	if ctx.PCRs().Contains(internal_efi.DriversAndAppsPCR) {
-		if err := h.measureDriversAndApps(ctx); err != nil {
+		if err := h.measureDriversAndApps(ctx, tsme); err != nil {
 			return fmt.Errorf("cannot measure drivers and apps: %w", err)
 		}
 	}
@@ -591,7 +656,7 @@ func (h *fwLoadHandler) MeasureImageStart(ctx pcrBranchContext) error {
 		}
 	}
 	if ctx.PCRs().Contains(internal_efi.SecureBootPolicyPCR) {
-		if err := h.measureSecureBootPolicyPreOS(ctx); err != nil {
+		if err := h.measureSecureBootPolicyPreOS(ctx, tsme); err != nil {
 			return xerrors.Errorf("cannot measure secure boot policy: %w", err)
 		}
 	}
