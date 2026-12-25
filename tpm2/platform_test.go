@@ -631,6 +631,51 @@ func (s *platformSuite) TestRecoverKeysWrongSRK(c *C) {
 	})
 }
 
+// TestRecoverKeysVerifiesPCRPolicyBeforePCRAssertions checks that the signature of the PCR policy
+// is verified before the first TPM2_PolicyPCR, in order to keep the time during which another PCR
+// being extended makes TPM2_Unseal fail with TPM_RC_PCR_CHANGED short.
+func (s *platformSuite) TestRecoverKeysVerifiesPCRPolicyBeforePCRAssertions(c *C) {
+	params := &ProtectKeyParams{
+		PCRProfile:             tpm2test.NewPCRProfileFromCurrentValues(tpm2.HashAlgorithmSHA256, []int{7}),
+		PCRPolicyCounterHandle: s.NextAvailableHandle(c, 0x0181fff0),
+		Role:                   "foo",
+	}
+	k, _, _, err := NewTPMProtectedKey(s.TPM(), params)
+	c.Assert(err, IsNil)
+
+	s.AddCleanup(s.CloseMockConnection(c))
+
+	var platformHandle json.RawMessage
+	c.Assert(k.UnmarshalPlatformHandle(&platformHandle), IsNil)
+
+	var cmds []tpm2.CommandCode
+	transport := s.Transport().Unwrap().(*tpm2_testutil.Transport)
+	restore := transport.PushResponseFilter(func(cmdCode tpm2.CommandCode, _ tpm2.HandleList, _ []tpm2.AuthCommand, _ []byte, _ *bytes.Buffer) error {
+		switch cmdCode {
+		case tpm2.CommandLoadExternal, tpm2.CommandVerifySignature, tpm2.CommandPolicyPCR, tpm2.CommandUnseal:
+			cmds = append(cmds, cmdCode)
+		}
+		return nil
+	})
+	defer restore()
+
+	var handler PlatformKeyDataHandler
+	_, err = handler.RecoverKeys(&secboot.PlatformKeyData{
+		Generation:    k.Generation(),
+		EncodedHandle: platformHandle,
+		Role:          params.Role,
+		KDFAlg:        crypto.Hash(crypto.SHA256),
+		AuthMode:      k.AuthMode(),
+	}, s.lastEncryptedPayload)
+	c.Check(err, IsNil)
+	c.Check(cmds, DeepEquals, []tpm2.CommandCode{
+		tpm2.CommandLoadExternal,
+		tpm2.CommandVerifySignature,
+		tpm2.CommandPolicyPCR,
+		tpm2.CommandUnseal,
+	})
+}
+
 func (s *platformSuite) testRecoverKeysImportable(c *C, params *ProtectKeyParams) {
 	srk, err := s.TPM().NewResourceContext(tcg.SRKHandle)
 	c.Assert(err, IsNil)

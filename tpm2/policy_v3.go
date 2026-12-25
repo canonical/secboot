@@ -295,39 +295,14 @@ func (p *keyDataPolicy_v3) SetPCRPolicyFrom(src keyDataPolicy) {
 }
 
 func (p *keyDataPolicy_v3) ExecutePCRPolicy(tpm *tpm2.TPMContext, policySession, _ tpm2.SessionContext) error {
-	incorrectPcrPolicy := false
-	switch err := p.PCRData.executePcrAssertions(tpm, policySession); {
-	case errors.Is(err, errSessionDigestNotFound):
-		// Don't fail early here - let TPM2_Authorize fail later on instead.
-		// This makes it possible for us to detect any other repairable problems.
-		incorrectPcrPolicy = true
-	case err != nil:
-		return xerrors.Errorf("cannot execute PCR assertions: %w", err)
-	}
-
-	pcrPolicyCounterHandle := p.StaticData.PCRPolicyCounterHandle
-	if pcrPolicyCounterHandle != tpm2.HandleNull && pcrPolicyCounterHandle.Type() != tpm2.HandleTypeNVIndex {
-		return policyDataError{fmt.Errorf("invalid handle %v for PCR policy counter", pcrPolicyCounterHandle)}
-	}
-
+	// The authorization of the PCR policy is checked first, before the PCR
+	// assertions: neither the key nor the ticket depends on the session, and
+	// TPM2_PolicyPCR records the TPM's PCR update counter, which an extend of
+	// any PCR moves, failing TPM2_Unseal with TPM_RC_PCR_CHANGED. A signature
+	// check is one of the slowest commands the policy runs, so the time a PCR
+	// extend can fail the unseal in, as one of each module the kernel loads
+	// does under IMA, is shorter by it.
 	authPublicKey := p.StaticData.AuthPublicKey
-
-	var pcrPolicyCounter tpm2.ResourceContext
-	if pcrPolicyCounterHandle != tpm2.HandleNull {
-		var err error
-		pcrPolicyCounter, err = tpm.NewResourceContext(pcrPolicyCounterHandle)
-		switch {
-		case tpm2.IsResourceUnavailableError(err, pcrPolicyCounterHandle):
-			// If there is no NV index at the expected handle then the key file is invalid and must be recreated.
-			return policyDataError{errors.New("no PCR policy counter found")}
-		case err != nil:
-			return err
-		}
-
-		if err := p.PCRData.executeRevocationCheck(tpm, pcrPolicyCounter, authPublicKey, policySession); err != nil {
-			return err
-		}
-	}
 
 	authorizeKey, err := tpm.LoadExternal(nil, authPublicKey, tpm2.HandleOwner)
 	if err != nil {
@@ -355,6 +330,38 @@ func (p *keyDataPolicy_v3) ExecutePCRPolicy(tpm *tpm2.TPMContext, policySession,
 			return pcrPolicyDataError{xerrors.Errorf("cannot verify PCR policy signature: %w", err)}
 		}
 		return err
+	}
+
+	incorrectPcrPolicy := false
+	switch err := p.PCRData.executePcrAssertions(tpm, policySession); {
+	case errors.Is(err, errSessionDigestNotFound):
+		// Don't fail early here - let TPM2_Authorize fail later on instead.
+		// This makes it possible for us to detect any other repairable problems.
+		incorrectPcrPolicy = true
+	case err != nil:
+		return xerrors.Errorf("cannot execute PCR assertions: %w", err)
+	}
+
+	pcrPolicyCounterHandle := p.StaticData.PCRPolicyCounterHandle
+	if pcrPolicyCounterHandle != tpm2.HandleNull && pcrPolicyCounterHandle.Type() != tpm2.HandleTypeNVIndex {
+		return policyDataError{fmt.Errorf("invalid handle %v for PCR policy counter", pcrPolicyCounterHandle)}
+	}
+
+	var pcrPolicyCounter tpm2.ResourceContext
+	if pcrPolicyCounterHandle != tpm2.HandleNull {
+		var err error
+		pcrPolicyCounter, err = tpm.NewResourceContext(pcrPolicyCounterHandle)
+		switch {
+		case tpm2.IsResourceUnavailableError(err, pcrPolicyCounterHandle):
+			// If there is no NV index at the expected handle then the key file is invalid and must be recreated.
+			return policyDataError{errors.New("no PCR policy counter found")}
+		case err != nil:
+			return err
+		}
+
+		if err := p.PCRData.executeRevocationCheck(tpm, pcrPolicyCounter, authPublicKey, policySession); err != nil {
+			return err
+		}
 	}
 
 	if err := tpm.PolicyAuthorize(policySession, p.PCRData.AuthorizedPolicy, pcrPolicyRef, authorizeKey.Name(), authorizeTicket); err != nil {
