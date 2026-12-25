@@ -22,6 +22,7 @@ package tpm2_test
 import (
 	"bytes"
 	"crypto"
+	"encoding/binary"
 	"encoding/json"
 	gohash "hash"
 	"io"
@@ -573,6 +574,73 @@ func (s *platformSuite) TestRecoverKeysDoesNotRetryOtherErrors(c *C) {
 	c.Check(err.(*secboot.PlatformHandlerError).Type, Equals, secboot.PlatformHandlerErrorUserAuthUnavailable)
 	c.Check(err, testutil.ErrorIs, ErrTPMLockout)
 	c.Check(calls, Equals, 1)
+}
+
+// countHMACSessions counts the HMAC sessions that are started until the returned function is
+// called. The type of the handle that TPM2_StartAuthSession returns tells them from the policy
+// sessions.
+func (s *platformSuite) countHMACSessions() (count *int, restore func()) {
+	count = new(int)
+	transport := s.Transport().Unwrap().(*tpm2_testutil.Transport)
+	restore = transport.PushResponseFilter(func(cmdCode tpm2.CommandCode, _ tpm2.HandleList, _ []tpm2.AuthCommand, _ []byte, rsp *bytes.Buffer) error {
+		// The handle follows the response header: a 2 byte tag, a 4 byte size and a 4 byte
+		// response code.
+		if cmdCode != tpm2.CommandStartAuthSession || rsp.Len() < 14 {
+			return nil
+		}
+		if tpm2.Handle(binary.BigEndian.Uint32(rsp.Bytes()[10:])).Type() == tpm2.HandleTypeHMACSession {
+			*count++
+		}
+		return nil
+	})
+	return count, restore
+}
+
+// TestRecoverKeysStartsNoHMACSession checks that recovering keys with a persistent SRK
+// starts no HMAC session, which would be salted with the endorsement key.
+func (s *platformSuite) TestRecoverKeysStartsNoHMACSession(c *C) {
+	params := &ProtectKeyParams{
+		PCRProfile:             tpm2test.NewPCRProfileFromCurrentValues(tpm2.HashAlgorithmSHA256, []int{7}),
+		PCRPolicyCounterHandle: s.NextAvailableHandle(c, 0x0181fff0),
+		Role:                   "foo",
+	}
+	k, _, _, err := NewTPMProtectedKey(s.TPM(), params)
+	c.Assert(err, IsNil)
+
+	s.AddCleanup(s.CloseMockConnection(c))
+
+	var platformHandle json.RawMessage
+	c.Assert(k.UnmarshalPlatformHandle(&platformHandle), IsNil)
+
+	count, restore := s.countHMACSessions()
+	defer restore()
+
+	var handler PlatformKeyDataHandler
+	_, err = handler.RecoverKeys(&secboot.PlatformKeyData{
+		Generation:    k.Generation(),
+		EncodedHandle: platformHandle,
+		Role:          params.Role,
+		KDFAlg:        crypto.Hash(crypto.SHA256),
+		AuthMode:      k.AuthMode(),
+	}, s.lastEncryptedPayload)
+	c.Check(err, IsNil)
+	c.Check(*count, Equals, 0)
+}
+
+// TestRecoverKeysMissingSRKStartsHMACSession checks that the HMAC session is started when a
+// transient SRK has to be created.
+func (s *platformSuite) TestRecoverKeysMissingSRKStartsHMACSession(c *C) {
+	var count *int
+	s.testRecoverKeysNoValidSRK(c, func() {
+		srk, err := s.TPM().NewResourceContext(tcg.SRKHandle)
+		c.Assert(err, IsNil)
+		s.EvictControl(c, tpm2.HandleOwner, srk, srk.Handle())
+
+		var restore func()
+		count, restore = s.countHMACSessions()
+		s.AddCleanup(restore)
+	})
+	c.Check(*count, Equals, 1)
 }
 
 func (s *platformSuite) testRecoverKeysNoValidSRK(c *C, prepareSrk func()) {

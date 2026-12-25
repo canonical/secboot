@@ -67,7 +67,8 @@ func (h *platformKeyDataHandler) recoverKeysCommon(data *secboot.PlatformKeyData
 			Err:  fmt.Errorf("invalid key data version: %d", k.data.Version())}
 	}
 
-	tpm, err := ConnectToDefaultTPM()
+	// The HMAC session is started only if the unseal needs it
+	tpm, err := connectToDefaultTPMWithoutSession()
 	switch {
 	case err == ErrNoTPM2Device:
 		return nil, &secboot.PlatformHandlerError{
@@ -78,7 +79,7 @@ func (h *platformKeyDataHandler) recoverKeysCommon(data *secboot.PlatformKeyData
 	}
 	defer tpm.Close()
 
-	symKey, err := k.unsealDataFromTPM(tpm.TPMContext, authKey, tpm.HmacSession())
+	symKey, err := k.unsealDataFromTPM(tpm.TPMContext, authKey, tpm.hmacSessionOnDemand)
 	if err != nil {
 		var e InvalidKeyDataError
 		var p *PCRPolicyDataError
