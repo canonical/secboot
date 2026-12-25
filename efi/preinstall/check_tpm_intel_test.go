@@ -71,14 +71,28 @@ func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardTPM12(c *C) {
 	c.Check(err, Equals, ErrNoTPM2Device)
 }
 
-func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardNoTPM(c *C) {
+func (s *tpmIntelSuite) testIsTPMDiscreteFromIntelBootguardUnknown(c *C, msr uint64) {
 	env := efitest.NewMockHostEnvironmentWithOpts(
-		efitest.WithAMD64Environment("GenuineIntel", 0x6, nil, 1, map[uint32]uint64{0x13a: (0 << 1)}),
+		efitest.WithAMD64Environment("GenuineIntel", 0x6, nil, 1, map[uint32]uint64{0x13a: msr}),
 	)
 	amd64, err := env.AMD64()
 	c.Assert(err, IsNil)
 	_, err = IsTPMDiscreteFromIntelBootGuard(amd64)
-	c.Check(err, Equals, ErrNoTPM2Device)
+	c.Check(err, Equals, ErrTPMDiscretenessUnknown)
+}
+
+func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardTPMStatusNone(c *C) {
+	s.testIsTPMDiscreteFromIntelBootguardUnknown(c, 0<<1)
+}
+
+func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardNotProvisioned(c *C) {
+	// BootGuard ACM didn't execute (ASUS TUF GAMING Z690-PLUS, i5-13600KF, PTT).
+	s.testIsTPMDiscreteFromIntelBootguardUnknown(c, 0x0000001000000000)
+}
+
+func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardVerifiedBootOnly(c *C) {
+	// BootGuard FVE profile not using the TPM (ThinkPad T480, discrete TPM).
+	s.testIsTPMDiscreteFromIntelBootguardUnknown(c, 0x0000000300000051)
 }
 
 func (s *tpmIntelSuite) TestIsTPMDiscreteFromIntelBootguardNoMSRSupport(c *C) {
