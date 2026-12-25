@@ -20,8 +20,10 @@
 package efi
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"unicode/utf16"
 
 	efi "github.com/canonical/go-efilib"
 	"github.com/canonical/tcglog-parser"
@@ -63,4 +65,38 @@ func IsLaunchedFromFirmwareVolume(ev *tcglog.Event) (yes bool, err error) {
 	}
 
 	return data.DevicePath[0].CompoundType() == efi.DevicePathNodeFwVolType, nil
+}
+
+// bootGuardSCRTMDriverConfigEventData is the event data of an
+// EV_EFI_VARIABLE_DRIVER_CONFIG event that some firmware (eg, Dell Precision
+// 5820 Tower, BIOS 2.53.0) measures to PCR7 before the secure boot
+// configuration. It is the NULL terminated UTF-16LE string "Boot Guard Measured
+// S-CRTM" rather than a UEFI_VARIABLE_DATA structure. The measured digest is not
+// a digest of this data.
+var bootGuardSCRTMDriverConfigEventData = func() []byte {
+	var out []byte
+	for _, c := range utf16.Encode([]rune("Boot Guard Measured S-CRTM\x00")) {
+		out = append(out, byte(c), byte(c>>8))
+	}
+	return out
+}()
+
+// IsBootGuardSCRTMDriverConfigEvent indicates whether the supplied event is the
+// non-standard Boot Guard EV_EFI_VARIABLE_DRIVER_CONFIG event in PCR7 described
+// above. The event must be in PCR7, must have failed to decode as
+// UEFI_VARIABLE_DATA, and its data must be exactly the expected string.
+//
+// The digest of this event can't be predicted from its data, so profile
+// generation has to copy the measured digest from the log, which is what already
+// happens for vendor defined events. Callers should only permit it before the
+// secure boot configuration.
+func IsBootGuardSCRTMDriverConfigEvent(ev *tcglog.Event) bool {
+	if ev.PCRIndex != SecureBootPolicyPCR || ev.EventType != tcglog.EventTypeEFIVariableDriverConfig {
+		return false
+	}
+	if _, isErr := ev.Data.(error); !isErr {
+		// This decoded as a valid UEFI_VARIABLE_DATA, so it's a real variable measurement.
+		return false
+	}
+	return bytes.Equal(ev.Data.Bytes(), bootGuardSCRTMDriverConfigEventData)
 }
