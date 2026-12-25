@@ -76,8 +76,22 @@ func (t *Connection) HmacSession() tpm2.SessionContext {
 	return t.hmacSession.WithAttrs(tpm2.AttrContinueSession)
 }
 
+// hmacSessionOnDemand returns the HMAC session of the connection, as
+// HmacSession does, starting it first on a connection opened without one by
+// connectToDefaultTPMWithoutSession.
+func (t *Connection) hmacSessionOnDemand() (tpm2.SessionContext, error) {
+	if t.hmacSession == nil {
+		if err := t.init(); err != nil {
+			return nil, err
+		}
+	}
+	return t.HmacSession(), nil
+}
+
 func (t *Connection) Close() error {
-	t.FlushContext(t.hmacSession)
+	if t.hmacSession != nil {
+		t.FlushContext(t.hmacSession)
+	}
 	return t.TPMContext.Close()
 }
 
@@ -143,6 +157,20 @@ func connectToDefaultTPM() (*tpm2.TPMContext, error) {
 	}
 
 	return tpm, nil
+}
+
+// connectToDefaultTPMWithoutSession connects to the default TPM2 device as
+// ConnectToDefaultTPM does, without starting the HMAC session. Salted with the
+// endorsement key, starting it has the TPM decrypt the salt with that key, an
+// RSA decryption with the default EK template and among the slowest commands a
+// TPM runs. Unsealing a key does not use the session unless it has to create a
+// transient SRK, so the session is started only then, by hmacSessionOnDemand.
+func connectToDefaultTPMWithoutSession() (*Connection, error) {
+	tpm, err := connectToDefaultTPM()
+	if err != nil {
+		return nil, err
+	}
+	return &Connection{TPMContext: tpm}, nil
 }
 
 // ConnectToDefaultTPM will attempt to connect to the default TPM2 device.

@@ -35,6 +35,10 @@ const (
 	tryMax
 )
 
+// hmacSessionFunc returns the HMAC session of a connection, which unsealing
+// asks for only when it needs it.
+type hmacSessionFunc func() (tpm2.SessionContext, error)
+
 // loadForUnseal loads the sealed key object into the TPM and returns a context
 // for it. It first tries by using the persistent shared SRK at the well known
 // handle as the parent object. If this object doesn't exist or loading fails with
@@ -52,7 +56,7 @@ const (
 // set, used for authenticating the use of the storage hirearchy if a transient strorage
 // primary key needs to be created, in order to avoid transmitting the cleartext authorzation
 // value.
-func (k *sealedKeyDataBase) loadForUnseal(tpm *tpm2.TPMContext, session tpm2.SessionContext) (keyObject tpm2.ResourceContext, policySession tpm2.SessionContext, err error) {
+func (k *sealedKeyDataBase) loadForUnseal(tpm *tpm2.TPMContext, hmacSession hmacSessionFunc) (keyObject tpm2.ResourceContext, policySession tpm2.SessionContext, err error) {
 	for try := tryPersistentSRK; try <= tryMax; try++ {
 		var srk tpm2.ResourceContext
 		var thisErr error
@@ -67,6 +71,10 @@ func (k *sealedKeyDataBase) loadForUnseal(tpm *tpm2.TPMContext, session tpm2.Ses
 				return nil, nil, xerrors.Errorf("cannot create context for SRK: %w", thisErr)
 			}
 		} else {
+			session, sessionErr := hmacSession()
+			if sessionErr != nil {
+				return nil, nil, xerrors.Errorf("cannot start HMAC session: %w", sessionErr)
+			}
 			srk, _, _, _, _, thisErr = tpm.CreatePrimary(tpm.OwnerHandleContext(), nil, selectSrkTemplate(tpm, session), nil, nil, session)
 			if isAuthFailError(thisErr, tpm2.CommandCreatePrimary, 1) {
 				// We don't know the authorization value for the storage hierarchy - ignore
@@ -154,7 +162,7 @@ const maxUnsealAttempts = 30
 // other error is returned immediately.
 //
 // See unsealDataFromTPMOnce for the details of a single attempt.
-func (k *sealedKeyDataBase) unsealDataFromTPM(tpm *tpm2.TPMContext, authValue []byte, hmacSession tpm2.SessionContext) ([]byte, error) {
+func (k *sealedKeyDataBase) unsealDataFromTPM(tpm *tpm2.TPMContext, authValue []byte, hmacSession hmacSessionFunc) ([]byte, error) {
 	var (
 		data []byte
 		err  error
@@ -202,7 +210,7 @@ func (k *sealedKeyDataBase) unsealDataFromTPM(tpm *tpm2.TPMContext, authValue []
 // attribute set, used for authenticating use of the storage hierarchy if a transient
 // storage primary key needs to be created, in order to avoid transmitting the cleartext
 // authorization value.
-func (k *sealedKeyDataBase) unsealDataFromTPMOnce(tpm *tpm2.TPMContext, authValue []byte, hmacSession tpm2.SessionContext) (data []byte, err error) {
+func (k *sealedKeyDataBase) unsealDataFromTPMOnce(tpm *tpm2.TPMContext, authValue []byte, hmacSession hmacSessionFunc) (data []byte, err error) {
 	keyObject, policySession, err := k.loadForUnseal(tpm, hmacSession)
 	if err != nil {
 		return nil, err
@@ -214,8 +222,17 @@ func (k *sealedKeyDataBase) unsealDataFromTPMOnce(tpm *tpm2.TPMContext, authValu
 
 	keyObject.SetAuthValue(authValue)
 
+	// Only the PCR policy of v0 key data authorizes a command with the HMAC
+	// session, every later one ignores it.
+	var session tpm2.SessionContext
+	if k.data.Version() == 0 {
+		if session, err = hmacSession(); err != nil {
+			return nil, xerrors.Errorf("cannot start HMAC session: %w", err)
+		}
+	}
+
 	// Execute policy session
-	if err := k.data.Policy().ExecutePCRPolicy(tpm, policySession, hmacSession); err != nil {
+	if err := k.data.Policy().ExecutePCRPolicy(tpm, policySession, session); err != nil {
 		err = xerrors.Errorf("cannot complete authorization policy assertions: %w", err)
 		switch {
 		case isPCRPolicyDataError(err):
