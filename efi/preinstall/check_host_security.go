@@ -244,7 +244,7 @@ func checkHostSecurityAMD64(env internal_efi.HostEnvironment, log *tcglog.Log) (
 	}
 
 	if len(errs) > 0 {
-		return platformFirmwareIntegrityNone, joinErrors(errs...)
+		return integrity, joinErrors(errs...)
 	}
 
 	return integrity, nil

@@ -20,6 +20,8 @@
 package preinstall_test
 
 import (
+	"errors"
+
 	. "gopkg.in/check.v1"
 
 	. "github.com/snapcore/secboot/efi/preinstall"
@@ -68,6 +70,31 @@ func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPGoodBootIntegrityDisab
 	integrity, err := CheckHostSecurityAMDPSP(env)
 	c.Check(err, IsNil)
 	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
+}
+
+func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPMeasuredWithDMAFindings(c *C) {
+	c.AddCleanup(MockRuntimeGOARCH("amd64"))
+
+	attrs := map[string][]byte{
+		"boot_integrity": []byte(`0
+`),
+		"debug_lock_on": []byte(`1
+`),
+		"fused_part": []byte(`1
+`),
+	}
+
+	device := efitest.NewMockSysfsDevice("/sys/devices/pci0000:00/0000:00:08.1/0000:c1:00.2", map[string]string{"DRIVER": "ccp"}, "pci", attrs, nil)
+	env := efitest.NewMockHostEnvironmentWithOpts(
+		efitest.WithSysfsDevices(device),
+		efitest.WithAMD64Environment("AuthenticAMD", 0x1a, nil, 0, nil),
+	)
+	log := efitest.NewLog(c, &efitest.LogOptions{DMAProtection: efitest.DMAProtectionDisabled})
+
+	integrity, err := CheckHostSecurity(env, log)
+	c.Check(integrity, Equals, PlatformFirmwareIntegrityMeasured)
+	c.Check(errors.Is(err, ErrInsufficientDMAProtection), Equals, true)
+	c.Check(errors.Is(err, ErrNoKernelIOMMU), Equals, true)
 }
 
 func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPGoodNoBootIntegrityAttr(c *C) {
