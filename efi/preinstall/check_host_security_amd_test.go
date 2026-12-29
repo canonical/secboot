@@ -73,7 +73,8 @@ func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPGoodBootIntegrityDisab
 }
 
 func (s *hostSecurityAMDSuite) TestCheckHostSecurityAMDPSPMeasuredWithDMAFindings(c *C) {
-	c.AddCleanup(MockRuntimeGOARCH("amd64"))
+	restore := MockRuntimeGOARCH("amd64")
+	defer restore()
 
 	attrs := map[string][]byte{
 		"boot_integrity": []byte(`0
