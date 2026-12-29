@@ -434,6 +434,8 @@ func checkSecureBootPolicyMeasurementsAndObtainAuthorities(ctx context.Context, 
 		seenIBLLoadEvent   bool                  // Whether we've seen the launch event for the OS initial boot loader
 	)
 
+	preOSBootOptionLaunch := internal_efi.FindPreOSBootOptionLaunch(log)
+
 	phaseTracker := newTcgLogPhaseTracker()
 NextEvent:
 	for _, ev := range log.Events {
@@ -583,7 +585,12 @@ NextEvent:
 
 			switch ev.EventType {
 			case tcglog.EventTypeEFIVariableAuthority:
-				eslType, esdData, err := handleVariableAuthorityEvent(pcrAlg, db, measuredSignatures, ev, false)
+				// The verification of the boot option image by firmware that loads it before the
+				// transition to OS-present is predicted by WithSecureBootPolicyProfile rather than
+				// copied from the log, so make sure that the event digest is consistent with its data
+				// in this case.
+				isPreOSBootOptionVerification := preOSBootOptionLaunch != nil && ev == preOSBootOptionLaunch.VerificationEvent
+				eslType, esdData, err := handleVariableAuthorityEvent(pcrAlg, db, measuredSignatures, ev, isPreOSBootOptionVerification)
 				if err != nil {
 					return nil, fmt.Errorf("cannot handle EV_EFI_VARIABLE_AUTHORITY event in pre-OS phase: %w", err)
 				}
