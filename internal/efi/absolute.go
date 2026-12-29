@@ -31,12 +31,12 @@ import (
 // application that is associated with the Absolute (formerly Computrace) endpoint management
 // firmware. This will return false if the event is not associated with an application launch,
 // or the launch is not from a firmware volume, or the launch is from a firmware volume with
-// a filename that is not known to be Absolute.
+// a filename that is not known to be Absolute. It will also return false if the event has an
+// empty device path, because there is no way to identify the image in this case.
 //
 // It will return an error if the event data is badly formed, ie, it doesn't decode properly
-// to the EFI_IMAGE_LOAD_EVENT structure, there is an empty device path or a badly formed
-// firmware device path that begins with a firmware volume that is not followed by a single
-// firmware volume filename.
+// to the EFI_IMAGE_LOAD_EVENT structure, or there is a badly formed firmware device path that
+// begins with a firmware volume that is not followed by a single firmware volume filename.
 func IsAbsoluteAgentLaunch(ev *tcglog.Event) (bool, error) {
 	if ev.EventType != tcglog.EventTypeEFIBootServicesApplication {
 		// Wrong event type
@@ -48,7 +48,11 @@ func IsAbsoluteAgentLaunch(ev *tcglog.Event) (bool, error) {
 		return false, fmt.Errorf("%s event has wrong data format: %w", tcglog.EventTypeEFIBootServicesApplication, ev.Data.(error))
 	}
 	if len(data.DevicePath) == 0 {
-		return false, fmt.Errorf("%s event has empty device path", tcglog.EventTypeEFIBootServicesApplication)
+		// Some firmware (eg, Dell Precision 5820 Tower, BIOS 2.53.0) measures images
+		// without a device path. There is nothing to identify this as Absolute. Callers
+		// must not assume that this is a trusted image. The preinstall checks reject it
+		// unless its digest matches one of the expected boot images.
+		return false, nil
 	}
 
 	if _, isFv := data.DevicePath[0].(efi.MediaFvDevicePathNode); !isFv {

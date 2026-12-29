@@ -78,6 +78,11 @@ func isLaunchedFromLoadOption(ev *tcglog.Event, opt *efi.LoadOption) (yes bool, 
 	if !ok {
 		return false, fmt.Errorf("event has invalid event data: %w", ev.Data.(error))
 	}
+	if len(data.DevicePath) == 0 {
+		// Some firmware (eg, Dell Precision 5820 Tower, BIOS 2.53.0) measures images
+		// without a device path. These can't be matched to a load option.
+		return false, nil
+	}
 
 	// Grab the device path from the event. For the launch of the initial boot loader, this
 	// will always be a full path.

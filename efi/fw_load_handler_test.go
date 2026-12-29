@@ -1322,8 +1322,9 @@ func (s *fwLoadHandlerSuite) TestMeasureImageStartErrBadLogPCR4_1(c *C) {
 	c.Check(handler.MeasureImageStart(ctx), ErrorMatches, `cannot measure boot manager code: unexpected OS-present event type: EV_ACTION`)
 }
 
-func (s *fwLoadHandlerSuite) TestMeasureImageStartErrBadLogPCR4_2(c *C) {
-	// Insert invalid event data in the OS-present phase so that internal_efi.IsAbsoluteAgentLaunch returns an error
+func (s *fwLoadHandlerSuite) TestMeasureImageStartPCR4EmptyDevicePath(c *C) {
+	// An OS-present launch without a device path isn't identified as Absolute, so
+	// it isn't copied to the profile.
 	collector := NewVariableSetCollector(efitest.NewMockHostEnvironment(nil, nil))
 	ctx := newMockPcrBranchContext(&mockPcrProfileContext{
 		alg:  tpm2.HashAlgorithmSHA256,
@@ -1343,7 +1344,7 @@ func (s *fwLoadHandlerSuite) TestMeasureImageStartErrBadLogPCR4_2(c *C) {
 	}
 
 	handler := NewFwLoadHandler(log)
-	c.Check(handler.MeasureImageStart(ctx), ErrorMatches, `cannot measure boot manager code: encountered an error determining whether an OS-present launch is related to Absolute: EV_EFI_BOOT_SERVICES_APPLICATION event has empty device path`)
+	c.Check(handler.MeasureImageStart(ctx), IsNil)
 }
 
 func (s *fwLoadHandlerSuite) testMeasureImageStartErrBadLogSeparatorError(c *C, pcr tpm2.Handle) error {

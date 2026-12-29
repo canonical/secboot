@@ -129,10 +129,13 @@ func (s *tcgEventsSuite) TestIsLaunchedFromFirmwareVolumeErrInvalidEventData(c *
 	c.Check(err, ErrorMatches, `event has invalid event data: some error`)
 }
 
-func (s *tcgEventsSuite) TestIsLaunchedFromFirmwareVolumeErrEmptyPath(c *C) {
-	_, err := IsLaunchedFromFirmwareVolume(&tcglog.Event{
+func (s *tcgEventsSuite) TestIsLaunchedFromFirmwareVolumeEmptyPath(c *C) {
+	// We can't tell where an image without a device path came from, so it
+	// isn't treated as being launched from a firmware volume.
+	yes, err := IsLaunchedFromFirmwareVolume(&tcglog.Event{
 		EventType: tcglog.EventTypeEFIBootServicesDriver,
 		Data:      &tcglog.EFIImageLoadEvent{},
 	})
-	c.Check(err, ErrorMatches, `empty device path`)
+	c.Check(err, IsNil)
+	c.Check(yes, testutil.IsFalse)
 }
